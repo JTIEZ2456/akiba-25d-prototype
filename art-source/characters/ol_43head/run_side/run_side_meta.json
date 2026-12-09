@@ -1,0 +1,20 @@
+{
+  "canvas": 1024,
+  "head_h_px": 178.0,
+  "px_to_m": 0.002157303370786517,
+  "origin_px": [
+    580.0,
+    860.0
+  ],
+  "parts": [
+    "Head_Side",
+    "HairBack_Side",
+    "Coat_Outer_Side",
+    "Coat_Under_Side",
+    "Torso_Side",
+    "Arm_Near_Side",
+    "Arm_Far_Side",
+    "Leg_Near_Side",
+    "Leg_Far_Side"
+  ]
+}

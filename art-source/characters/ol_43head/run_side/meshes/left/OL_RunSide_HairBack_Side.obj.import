@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://c103qp1m7uo8x"
+path="res://.godot/imported/OL_RunSide_HairBack_Side.obj-69ed8aef761fe68b41d7548937545ea1.mesh"
+
+[deps]
+
+files=["res://.godot/imported/OL_RunSide_HairBack_Side.obj-69ed8aef761fe68b41d7548937545ea1.mesh"]
+
+source_file="res://art-source/characters/ol_43head/run_side/meshes/left/OL_RunSide_HairBack_Side.obj"
+dest_files=["res://.godot/imported/OL_RunSide_HairBack_Side.obj-69ed8aef761fe68b41d7548937545ea1.mesh", "res://.godot/imported/OL_RunSide_HairBack_Side.obj-69ed8aef761fe68b41d7548937545ea1.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

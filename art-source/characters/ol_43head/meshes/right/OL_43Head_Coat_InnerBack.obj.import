@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://ckq674cbd0k3i"
+path="res://.godot/imported/OL_43Head_Coat_InnerBack.obj-68451dbfca4cca69337821d77df0b54e.mesh"
+
+[deps]
+
+files=["res://.godot/imported/OL_43Head_Coat_InnerBack.obj-68451dbfca4cca69337821d77df0b54e.mesh"]
+
+source_file="res://art-source/characters/ol_43head/meshes/right/OL_43Head_Coat_InnerBack.obj"
+dest_files=["res://.godot/imported/OL_43Head_Coat_InnerBack.obj-68451dbfca4cca69337821d77df0b54e.mesh", "res://.godot/imported/OL_43Head_Coat_InnerBack.obj-68451dbfca4cca69337821d77df0b54e.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

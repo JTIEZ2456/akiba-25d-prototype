@@ -1,0 +1,29 @@
+{
+  "char_canvas": 840,
+  "char_height_px": 732,
+  "char_height_m": 1.6,
+  "char_foot_y_px": 810,
+  "char_px_to_m": 0.002185792349726776,
+  "weapon_scale_preset": "S1 (0.95x)",
+  "weapon_length_m": 1.52,
+  "scissor_canvas": 840,
+  "scissor_pivot_px": [
+    420,
+    480
+  ],
+  "scissor_len_px": 719,
+  "scissor_px_to_m": 0.002114047287899861,
+  "parts": [
+    "HairBack",
+    "Coat_InnerBack",
+    "Coat_R",
+    "Arm_Far",
+    "Leg_Far",
+    "Leg_Near",
+    "Coat_L",
+    "Torso",
+    "Arm_Near",
+    "Hand_Open_Near",
+    "Head"
+  ]
+}

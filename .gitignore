@@ -1,0 +1,21 @@
+# Godot 4 auto-generated import & shader cache
+.godot/
+*.translation
+
+# Blender backup & temporary files
+*.blend1
+*.blend2
+*.tmp
+
+# Heavy intermediate 4x supersampled render frames (reproducible from scripts + .blend)
+**/renders_4x/
+**/renders_4x_*/
+**/qa/
+**/qa_run/
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+__pycache__/
+*.pyc

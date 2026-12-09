@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://bfnq0sus8iqtg"
+path="res://.godot/imported/OL_43Head_Leg_Near.obj-2e42e64c74d79bc2f0fddf5ef8abc874.mesh"
+
+[deps]
+
+files=["res://.godot/imported/OL_43Head_Leg_Near.obj-2e42e64c74d79bc2f0fddf5ef8abc874.mesh"]
+
+source_file="res://art-source/characters/ol_43head/meshes/right/OL_43Head_Leg_Near.obj"
+dest_files=["res://.godot/imported/OL_43Head_Leg_Near.obj-2e42e64c74d79bc2f0fddf5ef8abc874.mesh", "res://.godot/imported/OL_43Head_Leg_Near.obj-2e42e64c74d79bc2f0fddf5ef8abc874.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false
