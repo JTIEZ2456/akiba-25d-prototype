@@ -99,10 +99,15 @@ var popups: Array[Dictionary] = []
 
 # HUD Nodes
 var hud_layer: CanvasLayer
+var hud_portrait_bg: Panel
 var hud_portrait: TextureRect
+var hud_bottom_panel: PanelContainer
+var hud_right_panel: PanelContainer
 var hud_name_lbl: Label
 var hud_hp_bar: ProgressBar
+var hud_hp_val_lbl: Label
 var hud_ex_bar: ProgressBar
+var hud_ex_val_lbl: Label
 var hud_status_lbl: Label
 var hud_party_lbl: Label
 var hud_debug_lbl: Label
@@ -393,7 +398,7 @@ func _build_player() -> void:
 	add_child(player_body)
 
 	player_sprite = Sprite3D.new()
-	player_sprite.pixel_size = 0.0155
+	player_sprite.pixel_size = 0.0120  # OL 116px -> ~1.39m (~71% of 1.95m vending machine); use [-]/[=] to fine-tune live!
 	player_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	player_sprite.shaded = false
 	player_sprite.transparent = true
@@ -401,17 +406,16 @@ func _build_player() -> void:
 	player_sprite.double_sided = true
 	player_sprite.centered = true
 	player_sprite.region_enabled = true
-	# Exact +56px foot-to-center offset from Fina's 200x200 sprite -> boots rest dead-flush at Y=0.0!
-	player_sprite.position = Vector3(0.0, 56.0 * 0.0155, 0.0)
+	player_sprite.position = Vector3(0.0, OL_FOOT_OFFSET_PX * player_sprite.pixel_size, 0.0)
 	player_body.add_child(player_sprite)
 
-	# Grounded 3D elliptical contact shadow
-	player_shadow = _make_ground_disc(0.55, Color(0.03, 0.04, 0.08, 0.52))
+	# Grounded 3D elliptical contact shadow (scaled to match 0.0120 character size)
+	player_shadow = _make_ground_disc(0.43, Color(0.03, 0.04, 0.08, 0.52))
 	player_shadow.position = Vector3(0.0, 0.02, 0.0)
 	player_body.add_child(player_shadow)
 
 	# Character Slot Accent Ring / Fever Aura on floor!
-	player_aura = _make_ground_ring(0.68, party[active_idx]["accent"])
+	player_aura = _make_ground_ring(0.54, party[active_idx]["accent"])
 	player_aura.position = Vector3(0.0, 0.03, 0.0)
 	player_body.add_child(player_aura)
 
@@ -444,7 +448,7 @@ func _make_ground_ring(radius: float, col: Color) -> MeshInstance3D:
 
 
 # ==============================================================================
-# 3-ATTRIBUTE TEST ENEMIES (曝光 Camera / 受虐 Bruiser / 遮斷 Trapper)
+# 3-ATTRIBUTE TEST ENEMIES (射擊 Ranged / 格鬥 Bruiser / 干擾 Trapper)
 # ==============================================================================
 func _spawn_stage_enemies() -> void:
 	for e in enemies:
@@ -453,11 +457,11 @@ func _spawn_stage_enemies() -> void:
 	enemies.clear()
 
 	var spawns := [
-		{"type": "camera",  "name": "照相機怪人", "attr": Roster.Attr.EXPOSURE,  "pos": Vector3(3.2, 0.0, -0.4),  "hp": 110.0, "range": 4.8},
-		{"type": "bruiser", "name": "街頭鐵棒男", "attr": Roster.Attr.MASOCHISM, "pos": Vector3(10.5, 0.0, 0.8),  "hp": 130.0, "range": 1.7},
-		{"type": "trapper", "name": "覆面禁錮者", "attr": Roster.Attr.ISOLATION, "pos": Vector3(17.5, 0.0, -0.2), "hp": 120.0, "range": 2.2},
-		{"type": "camera",  "name": "遠程偷拍狂", "attr": Roster.Attr.EXPOSURE,  "pos": Vector3(24.5, 0.0, 1.1),  "hp": 115.0, "range": 5.0},
-		{"type": "bruiser", "name": "秋葉原惡霸", "attr": Roster.Attr.MASOCHISM, "pos": Vector3(29.0, 0.0, -0.6), "hp": 140.0, "range": 1.7},
+		{"type": "camera",  "name": "閃光機兵",     "attr": Roster.Attr.EXPOSURE,  "pos": Vector3(3.2, 0.0, -0.4),  "hp": 110.0, "range": 4.8},
+		{"type": "bruiser", "name": "街頭鐵棒兵",   "attr": Roster.Attr.MASOCHISM, "pos": Vector3(10.5, 0.0, 0.8),  "hp": 130.0, "range": 1.7},
+		{"type": "trapper", "name": "覆面力場兵",   "attr": Roster.Attr.ISOLATION, "pos": Vector3(17.5, 0.0, -0.2), "hp": 120.0, "range": 2.2},
+		{"type": "camera",  "name": "遠程干擾機兵", "attr": Roster.Attr.EXPOSURE,  "pos": Vector3(24.5, 0.0, 1.1),  "hp": 115.0, "range": 5.0},
+		{"type": "bruiser", "name": "秋葉原重裝兵", "attr": Roster.Attr.MASOCHISM, "pos": Vector3(29.0, 0.0, -0.6), "hp": 140.0, "range": 1.7},
 	]
 	for sp_info in spawns:
 		var root := Node3D.new()
@@ -539,7 +543,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					player_on_ground = false
 					_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.25, 0.95, 0.22, Color(0.95, 0.95, 1.0))
 			KEY_T:
-				# Quick Debug Test: Take hit to verify HP drop -> Outfit Break (破衣) -> Excitement -> 美德覺醒!
+				# Quick Debug Test: Take hit to verify HP drop -> Guard Break -> Overdrive!
 				var cur_attr: int = party[active_idx]["strong_attr"]
 				_damage_player(26.0, cur_attr, "測試傷害")
 			KEY_V:
@@ -550,6 +554,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_B:
 				_reload_ol_sheets()
 				_spawn_popup(player_body.position + Vector3(0.0, 2.35, 0.0), "已熱重載 OL 序列圖!", Color(0.55, 1.0, 0.58))
+				_apply_player_frame()
+			KEY_MINUS:
+				player_sprite.pixel_size = clampf(player_sprite.pixel_size - 0.0005, 0.0075, 0.0200)
+				_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "角色比例: %.4f (高 %.2fm)" % [player_sprite.pixel_size, 116.0 * player_sprite.pixel_size], Color(0.55, 0.92, 1.0))
+				_apply_player_frame()
+			KEY_EQUAL:
+				player_sprite.pixel_size = clampf(player_sprite.pixel_size + 0.0005, 0.0075, 0.0200)
+				_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "角色比例: %.4f (高 %.2fm)" % [player_sprite.pixel_size, 116.0 * player_sprite.pixel_size], Color(0.55, 0.92, 1.0))
 				_apply_player_frame()
 			KEY_R:
 				_reset_stage()
@@ -566,6 +578,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_6:
 				cam_is_ortho = !cam_is_ortho
 				camera.projection = Camera3D.PROJECTION_ORTHOGONAL if cam_is_ortho else Camera3D.PROJECTION_PERSPECTIVE
+			KEY_H:
+				if hud_right_panel != null:
+					hud_right_panel.visible = !hud_right_panel.visible
 		_update_hud()
 
 
@@ -845,7 +860,7 @@ func _add_excitement(ch: Dictionary, amount: float) -> void:
 		var p := player_body.position
 		_spawn_3d_ring(Vector3(p.x, 0.05, p.z), 0.3, 3.2, 0.40, Color(1.0, 0.90, 0.30))
 		_spawn_3d_sparks(p + Vector3(0.0, 1.0, 0.0), Vector3(0.0, 4.5, 0.0), 28, Color(1.0, 0.88, 0.32))
-		_spawn_popup(p + Vector3(0.0, 2.45, 0.0), "★ 美德覺醒! %s ★" % ch["virtue_name"], Color(1.0, 0.92, 0.35))
+		_spawn_popup(p + Vector3(0.0, 2.45, 0.0), "★ 超載覺醒! %s ★" % ch["virtue_name"], Color(1.0, 0.92, 0.35))
 
 
 func _damage_player(raw_dmg: float, src_attr: int, src_label: String) -> void:
@@ -860,14 +875,14 @@ func _damage_player(raw_dmg: float, src_attr: int, src_label: String) -> void:
 	if src_attr == ch["strong_attr"]:
 		_add_excitement(ch, 16.0)
 
-	# Check Outfit Break (破衣) at <= 50% HP!
+	# Check Guard Break at <= 50% HP!
 	if not ch["broken"] and ch["hp"] <= ch["max_hp"] * 0.50:
 		ch["broken"] = true
 		var delta_ex: float = ch["break_excite_delta"]
 		_add_excitement(ch, delta_ex)
 		_sync_active_visuals()
-		var sign_txt := "+%d%% 興奮" % int(delta_ex) if delta_ex >= 0 else "%d%% 興奮" % int(delta_ex)
-		_spawn_popup(player_body.position + Vector3(0.0, 2.45, 0.0), "破衣!! (%s)" % sign_txt, Color(1.0, 0.42, 0.78))
+		var sign_txt := "+%d%% 能量" % int(delta_ex) if delta_ex >= 0 else "%d%% 能量" % int(delta_ex)
+		_spawn_popup(player_body.position + Vector3(0.0, 2.45, 0.0), "護盾破損! (%s)" % sign_txt, Color(1.0, 0.42, 0.78))
 		_spawn_3d_sparks(player_body.position + Vector3(0.0, 0.9, 0.0), Vector3(0.0, 3.0, 0.0), 20, Color(1.0, 0.55, 0.82))
 
 
@@ -950,7 +965,7 @@ func _update_projectiles(delta: float) -> void:
 		var n: Node3D = pr["node"]
 		n.position.x += pr["vx"] * delta
 		if n.position.distance_to(pp) < 0.78:
-			_damage_player(10.0, Roster.Attr.EXPOSURE, "偷拍閃光")
+			_damage_player(10.0, Roster.Attr.EXPOSURE, "高能閃光彈")
 			n.queue_free()
 			projectiles.remove_at(i)
 		elif pr["life"] <= 0.0:
@@ -1035,60 +1050,122 @@ func _build_hud() -> void:
 	popup_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(popup_root)
 
-	# Top-Left: Active Character Status Card
-	var left_panel := _make_panel(Vector2(14, 14), Vector2(410, 144), Color(0.95, 0.35, 0.65, 0.82))
-	hud_layer.add_child(left_panel)
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
-	left_panel.add_child(hb)
+	# Bottom-Left: Simple Dark Backing Card framing the Standing Illustration cleanly behind the Info UI!
+	hud_portrait_bg = Panel.new()
+	hud_portrait_bg.position = Vector2(12, 232)
+	hud_portrait_bg.size = Vector2(246, 474)
+	hud_portrait_bg.clip_contents = true
+	hud_portrait_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pbg_st := StyleBoxFlat.new()
+	pbg_st.bg_color = Color(0.06, 0.08, 0.13, 0.86)
+	pbg_st.border_color = Color(0.95, 0.35, 0.65, 0.88)
+	pbg_st.set_border_width_all(2)
+	pbg_st.set_corner_radius_all(8)
+	hud_portrait_bg.add_theme_stylebox_override("panel", pbg_st)
+	hud_layer.add_child(hud_portrait_bg)
 
+	# Standing Illustration inside the backing card (head/torso clearly visible above the front Info UI)
 	hud_portrait = TextureRect.new()
-	hud_portrait.custom_minimum_size = Vector2(96, 96)
+	hud_portrait.position = Vector2(-34, 8)
+	hud_portrait.size = Vector2(314, 456)
+	hud_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hud_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	hb.add_child(hud_portrait)
+	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	hud_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_portrait_bg.add_child(hud_portrait)
+
+	# Bottom-Left: Info & Gauge Bar Panel rendered IN FRONT OF the lower standing portrait (higher priority!)
+	hud_bottom_panel = _make_panel(Vector2(12, 568), Vector2(416, 138), Color(0.95, 0.35, 0.65, 0.94))
+	hud_bottom_panel.z_index = 10
+	hud_bottom_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(hud_bottom_panel)
 
 	var vb := VBoxContainer.new()
-	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hb.add_child(vb)
+	vb.add_theme_constant_override("separation", 6)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_bottom_panel.add_child(vb)
 
 	hud_name_lbl = Label.new()
 	hud_name_lbl.add_theme_font_size_override("font_size", 16)
+	hud_name_lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0))
 	vb.add_child(hud_name_lbl)
 
-	hud_hp_bar = ProgressBar.new()
-	hud_hp_bar.custom_minimum_size = Vector2(260, 18)
-	hud_hp_bar.modulate = Color(0.32, 0.94, 0.56)
-	vb.add_child(hud_hp_bar)
+	# HP Row: Crisp styled emerald bar + numeric readout
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 8)
+	vb.add_child(hp_row)
+	var hp_tag := Label.new()
+	hp_tag.text = "HP"
+	hp_tag.custom_minimum_size = Vector2(36, 0)
+	hp_tag.add_theme_font_size_override("font_size", 13)
+	hp_tag.add_theme_color_override("font_color", Color(0.45, 0.98, 0.66))
+	hp_row.add_child(hp_tag)
+	hud_hp_bar = _make_gauge_bar(Vector2(246, 20), Color(0.22, 0.88, 0.50))
+	hp_row.add_child(hud_hp_bar)
+	hud_hp_val_lbl = Label.new()
+	hud_hp_val_lbl.custom_minimum_size = Vector2(72, 0)
+	hud_hp_val_lbl.add_theme_font_size_override("font_size", 13)
+	hp_row.add_child(hud_hp_val_lbl)
 
-	hud_ex_bar = ProgressBar.new()
-	hud_ex_bar.custom_minimum_size = Vector2(260, 16)
-	hud_ex_bar.modulate = Color(1.0, 0.32, 0.72)
-	vb.add_child(hud_ex_bar)
+	# Energy (SP) Row: Crisp styled magenta-violet bar + percentage readout
+	var ex_row := HBoxContainer.new()
+	ex_row.add_theme_constant_override("separation", 8)
+	vb.add_child(ex_row)
+	var ex_tag := Label.new()
+	ex_tag.text = "能量"
+	ex_tag.custom_minimum_size = Vector2(36, 0)
+	ex_tag.add_theme_font_size_override("font_size", 13)
+	ex_tag.add_theme_color_override("font_color", Color(1.0, 0.45, 0.78))
+	ex_row.add_child(ex_tag)
+	hud_ex_bar = _make_gauge_bar(Vector2(246, 16), Color(0.96, 0.28, 0.68))
+	ex_row.add_child(hud_ex_bar)
+	hud_ex_val_lbl = Label.new()
+	hud_ex_val_lbl.custom_minimum_size = Vector2(72, 0)
+	hud_ex_val_lbl.add_theme_font_size_override("font_size", 13)
+	ex_row.add_child(hud_ex_val_lbl)
 
 	hud_status_lbl = Label.new()
-	hud_status_lbl.add_theme_font_size_override("font_size", 13)
+	hud_status_lbl.add_theme_font_size_override("font_size", 12)
+	hud_status_lbl.modulate = Color(0.88, 0.92, 1.0)
 	vb.add_child(hud_status_lbl)
 
 	hud_party_lbl = Label.new()
 	hud_party_lbl.add_theme_font_size_override("font_size", 12)
-	hud_party_lbl.modulate = Color(0.84, 0.90, 1.0)
+	hud_party_lbl.modulate = Color(0.76, 0.86, 1.0)
 	vb.add_child(hud_party_lbl)
 
-	# Top-Right: Background Layer & 3D Debug + Controls Panel
-	var right_panel := _make_panel(Vector2(760, 14), Vector2(506, 152), Color(0.35, 0.85, 1.0, 0.78))
-	hud_layer.add_child(right_panel)
+	# Top-Right: Background Layer & 3D Debug + Controls Panel (toggleable with [H])
+	hud_right_panel = _make_panel(Vector2(760, 14), Vector2(506, 152), Color(0.35, 0.85, 1.0, 0.78))
+	hud_right_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(hud_right_panel)
 	hud_debug_lbl = Label.new()
 	hud_debug_lbl.add_theme_font_size_override("font_size", 13)
-	right_panel.add_child(hud_debug_lbl)
+	hud_right_panel.add_child(hud_debug_lbl)
 
-	# Center-Top Fever Banner
+	# Center-Top Overdrive Banner
 	hud_fever_banner = Label.new()
-	hud_fever_banner.position = Vector2(440, 168)
+	hud_fever_banner.position = Vector2(280, 24)
 	hud_fever_banner.add_theme_font_size_override("font_size", 22)
 	hud_fever_banner.modulate = Color(1.0, 0.92, 0.32)
 	hud_fever_banner.visible = false
 	hud_layer.add_child(hud_fever_banner)
+
+
+func _make_gauge_bar(min_sz: Vector2, fill_col: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = min_sz
+	bar.show_percentage = false
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.10, 0.12, 0.18, 0.95)
+	bg.border_color = Color(0.28, 0.32, 0.44, 0.9)
+	bg.set_border_width_all(1)
+	bg.set_corner_radius_all(3)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = fill_col
+	fg.set_corner_radius_all(3)
+	bar.add_theme_stylebox_override("background", bg)
+	bar.add_theme_stylebox_override("fill", fg)
+	return bar
 
 
 func _make_panel(pos: Vector2, min_sz: Vector2, border_col: Color) -> PanelContainer:
@@ -1131,26 +1208,48 @@ func _update_popups(delta: float) -> void:
 
 func _update_hud() -> void:
 	var ch := party[active_idx]
-	var pkey: String = ch["id"] + ("_broken" if ch["broken"] else "_normal")
+	var pkey: String = String(ch["id"]) + ("_broken" if ch["broken"] else "_normal")
 	hud_portrait.texture = portrait_tex.get(pkey, null)
-	hud_name_lbl.text = "%s%s  [%s]" % [ch["name"], " (破衣!)" if ch["broken"] else "", ch["weapon"]]
+	var is_ol_port: bool = (String(ch["id"]) == "ol")
+	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
+	if is_ol_port:
+		hud_portrait_bg.position = Vector2(12, 232)
+		hud_portrait_bg.size = Vector2(246, 474)
+		hud_portrait.position = Vector2(-34, 8)
+		hud_portrait.size = Vector2(314, 456)
+	else:
+		hud_portrait_bg.position = Vector2(12, 412)
+		hud_portrait_bg.size = Vector2(152, 152)
+		hud_portrait.position = Vector2(8, 8)
+		hud_portrait.size = Vector2(136, 136)
+	var pbg_st: StyleBoxFlat = hud_portrait_bg.get_theme_stylebox("panel")
+	if pbg_st != null:
+		pbg_st.border_color = ch["accent"]
+	var panel_st: StyleBoxFlat = hud_bottom_panel.get_theme_stylebox("panel")
+	if panel_st != null:
+		panel_st.border_color = ch["accent"]
+
+	var shield_txt := "(護盾破損)" if ch["broken"] else "(護盾正常)"
+	hud_name_lbl.text = "%s  %s" % [ch["name"], shield_txt]
 	hud_hp_bar.max_value = ch["max_hp"]
 	hud_hp_bar.value = ch["hp"]
+	hud_hp_val_lbl.text = "%d/%d" % [int(ch["hp"]), int(ch["max_hp"])]
 	hud_ex_bar.max_value = 100.0
-	hud_ex_bar.value = 100.0 if fever_timer > 0.0 else ch["excitement"]
-	hud_status_lbl.text = "HP %d/%d | 興奮 %d%% | 優:%s  劣:%s" % [
-		int(ch["hp"]), int(ch["max_hp"]), int(ch["excitement"]),
+	var ex_val: float = 100.0 if fever_timer > 0.0 else float(ch["excitement"])
+	hud_ex_bar.value = ex_val
+	hud_ex_val_lbl.text = "%d%%" % int(ex_val)
+	hud_status_lbl.text = "屬性優勢: %s   |   屬性劣勢: %s" % [
 		Roster.attr_label(ch["strong_attr"]), Roster.attr_label(ch["weak_attr"])
 	]
 	var prev_ch := party[(active_idx + 2) % 3]
 	var next_ch := party[(active_idx + 1) % 3]
-	hud_party_lbl.text = "[Q] 切 %s(%d%%)  |  [E] 切 %s(%d%%)  |  [T] 測試扣血/破衣" % [
+	hud_party_lbl.text = "[Q] 切 %s(%d%%)  |  [E] 切 %s(%d%%)  |  [T] 測試扣血" % [
 		prev_ch["name"], int(prev_ch["hp"]), next_ch["name"], int(next_ch["hp"])
 	]
 
 	hud_fever_banner.visible = (fever_timer > 0.0)
 	if fever_timer > 0.0:
-		hud_fever_banner.text = "★ 美德覺醒：%s (%.1fs) ★" % [ch["virtue_name"], fever_timer]
+		hud_fever_banner.text = "★ 超載覺醒：%s (%.1fs) ★" % [ch["virtue_name"], fever_timer]
 
 	hud_debug_lbl.text = (
 		"第一大關：秋葉原街道 (2.5D/3D 混合架構 · 座標 X=%.1f Z=%.1f)\n" % [player_body.position.x, player_body.position.z]
@@ -1161,10 +1260,11 @@ func _update_hud() -> void:
 			"開" if layer_buildings.visible else "關",
 			"開" if layer_props_3d.visible else "關",
 		]
-		+ "[6] 鏡頭模式: %s  |  [V] OL 持武模式: %s\n" % [
-			"正交 (2.0x 整數格)" if cam_is_ortho else "3D透視視差 (2.0x)",
-			"扛巨剪 (Armed)" if ol_armed else "徒手 (Unarmed)",
+		+ "[6] 鏡頭:%s | [V] OL持武:%s | [-/+] 角色比例:%.4f\n" % [
+			"正交" if cam_is_ortho else "3D透視",
+			"扛巨剪" if ol_armed else "徒手",
+			player_sprite.pixel_size,
 		]
 		+ "[WASD] 2.5D移動  [Shift] 疾跑  [Space] 跳躍  [J/左鍵] 攻擊(暫用三連斬)\n"
-		+ "[Q/E] 切換角色＋援護進場   [V] 持武/徒手   [B] 熱重載圖   [T] 破衣   [R] 重置"
+		+ "[Q/E] 切換角色  [V] 持武/徒手  [H] 隱藏此提示  [T] 受擊  [R] 重置"
 	)
