@@ -13,6 +13,11 @@
 **/qa/
 **/qa_run/
 
+# Heavy local LoRA training datasets, caches & checkpoints (installed in ComfyUI models/loras)
+**/lora_face/
+*.safetensors
+*.npz
+
 # OS / Editor junk
 .DS_Store
 Thumbs.db

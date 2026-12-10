@@ -267,9 +267,12 @@ def build_rig_for_view(scene, vname, col, part_objs, fist_obj, scissor_objs):
     coat_in_h = px_to_xz(428, 505, flip)
     coat_in_t = px_to_xz(428, 648, flip)
 
-    hair_h    = px_to_xz(420, 225, flip)
-    hair_m    = px_to_xz(420, 315, flip)
-    hair_t    = px_to_xz(420, 390, flip)
+    # SCHEME A: 3-strand x 3-segment soft wave hair chains (Back trailing / Center / Front leading)
+    hair_strands = [
+        ("hair_back",  -0.25 * sign, (1.265, 1.155, 1.045, 0.925)),
+        ("hair_ctr",   -0.02 * sign, (1.265, 1.155, 1.045, 0.930)),
+        ("hair_front", +0.21 * sign, (1.265, 1.155, 1.045, 0.945)),
+    ]
 
     add_bone("root",       (0.0, 0.0), (0.0, 0.15), 0.0)
     add_bone("pelvis",     pelv_xz, spine_xz, -0.05, "root")
@@ -278,8 +281,14 @@ def build_rig_for_view(scene, vname, col, part_objs, fist_obj, scissor_objs):
     add_bone("chest_bust", bust_xz, bust_tip, -0.05, "chest")
     add_bone("head",       neck_xz, head_top, -0.15, "chest", inherit_scale="NONE")
 
-    add_bone("hair_mid", hair_h, hair_m, 0.215, "head")
-    add_bone("hair_tip", hair_m, hair_t, 0.215, "hair_mid")
+    # SCHEME B: Outer lower front sidelock bones (face safe zone stays 100% rigid on `head`!)
+    add_bone("sidelock_back",  (-0.185 * sign, 1.365), (-0.215 * sign, 1.180), -0.15, "head")
+    add_bone("sidelock_front", (+0.165 * sign, 1.365), (+0.195 * sign, 1.180), -0.15, "head")
+
+    for sname, sx_m, (z0, z1, z2, z3) in hair_strands:
+        add_bone(f"{sname}_up",  (sx_m, z0), (sx_m, z1), 0.215, "head")
+        add_bone(f"{sname}_mid", (sx_m, z1), (sx_m, z2), 0.215, f"{sname}_up")
+        add_bone(f"{sname}_tip", (sx_m, z2), (sx_m, z3), 0.215, f"{sname}_mid")
 
     add_bone("coat_L_mid", coat_l_h, coat_l_m,  0.095, "pelvis")
     add_bone("coat_L_tip", coat_l_m, coat_l_t,  0.095, "coat_L_mid")
@@ -372,13 +381,91 @@ def build_rig_for_view(scene, vname, col, part_objs, fist_obj, scissor_objs):
         mod.object = arm_obj
         mod.use_deform_preserve_volume = True
 
-    bind_part_single(part_objs["Head"], "head")
-    bind_part_gradient(part_objs["HairBack"], "hair_mid", "hair_tip", hair_h[1], hair_t[1])
+    def bind_head_with_sidelocks(obj):
+        vg_h = obj.vertex_groups.new(name="head")
+        vg_b = obj.vertex_groups.new(name="sidelock_back")
+        vg_f = obj.vertex_groups.new(name="sidelock_front")
+        for v in obj.data.vertices:
+            xs = v.co.x * sign
+            z = v.co.z
+            if z >= 1.385 or (-0.150 <= xs <= 0.135):
+                vg_h.add([v.index], 1.0, "REPLACE")
+                continue
+            tz = max(0.0, min(1.0, (1.385 - z) / (1.385 - 1.185)))
+            tz = tz * tz * (3.0 - 2.0 * tz)
+            if xs < -0.150:
+                tx = max(0.0, min(1.0, (-0.150 - xs) / 0.055))
+                tx = tx * tx * (3.0 - 2.0 * tx)
+                w = 0.85 * tz * tx
+                vg_h.add([v.index], 1.0 - w, "REPLACE")
+                if w > 1e-4:
+                    vg_b.add([v.index], w, "REPLACE")
+            else:
+                tx = max(0.0, min(1.0, (xs - 0.135) / 0.055))
+                tx = tx * tx * (3.0 - 2.0 * tx)
+                w = 0.85 * tz * tx
+                vg_h.add([v.index], 1.0 - w, "REPLACE")
+                if w > 1e-4:
+                    vg_f.add([v.index], w, "REPLACE")
+        mod = obj.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm_obj
+        mod.use_deform_preserve_volume = True
+
+    def bind_hairback_3x3(obj):
+        s_centers = [("hair_back", -0.25), ("hair_ctr", -0.02), ("hair_front", +0.21)]
+        sigma_x = 0.145
+        vgs = {}
+        for sname, _ in s_centers:
+            for seg in ("up", "mid", "tip"):
+                bname = f"{sname}_{seg}"
+                vgs[bname] = obj.vertex_groups.new(name=bname)
+        for v in obj.data.vertices:
+            xs = v.co.x * sign
+            z = v.co.z
+            wx_raw = [math.exp(-0.5 * ((xs - cx) / sigma_x) ** 2) for _, cx in s_centers]
+            wx_sum = sum(wx_raw) + 1e-8
+            wx = [w / wx_sum for w in wx_raw]
+            t1 = max(0.0, min(1.0, (1.235 - z) / 0.115))
+            t1 = t1 * t1 * (3.0 - 2.0 * t1)
+            t2 = max(0.0, min(1.0, (1.095 - z) / 0.135))
+            t2 = t2 * t2 * (3.0 - 2.0 * t2)
+            wz = (1.0 - t1, t1 * (1.0 - t2), t1 * t2)
+            for (sname, _), wxi in zip(s_centers, wx):
+                for seg, wzi in zip(("up", "mid", "tip"), wz):
+                    w = wxi * wzi
+                    if w > 1e-4:
+                        vgs[f"{sname}_{seg}"].add([v.index], w, "REPLACE")
+        mod = obj.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm_obj
+        mod.use_deform_preserve_volume = True
+
+    bind_head_with_sidelocks(part_objs["Head"])
+    bind_hairback_3x3(part_objs["HairBack"])
     bind_torso_with_bust(part_objs["Torso"], "chest", "pelvis", "chest_bust", chest_xz[1], pelv_xz[1], bust_xz)
-    bind_part_gradient(part_objs["Arm_Near"], "arm_near_up", "arm_near_lo", sh_n_xz[1] - 0.05, el_n_xz[1] - 0.12)
+    def bind_arm_elbow_clean(obj, b_up, b_lo, sh_xz, el_xz):
+        vg_u = obj.vertex_groups.new(name=b_up)
+        vg_l = obj.vertex_groups.new(name=b_lo)
+        p_sh = Vector((sh_xz[0], sh_xz[1]))
+        p_el = Vector((el_xz[0], el_xz[1]))
+        axis = (p_el - p_sh)
+        L = max(1e-4, axis.length)
+        u_dir = axis / L
+        band = 0.055
+        for v in obj.data.vertices:
+            p = Vector((v.co.x, v.co.z))
+            d = (p - p_sh).dot(u_dir)
+            t = max(0.0, min(1.0, (d - (L - band)) / (2.0 * band)))
+            w_l = t * t * (3.0 - 2.0 * t)
+            vg_u.add([v.index], 1.0 - w_l, "REPLACE")
+            vg_l.add([v.index], w_l, "REPLACE")
+        mod = obj.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm_obj
+        mod.use_deform_preserve_volume = True
+
+    bind_arm_elbow_clean(part_objs["Arm_Near"], "arm_near_up", "arm_near_lo", sh_n_xz, el_n_xz)
     bind_part_single(part_objs["Hand_Open_Near"], "arm_near_lo")
     bind_part_single(fist_obj, "arm_near_lo")
-    bind_part_gradient(part_objs["Arm_Far"],  "arm_far_up",  "arm_far_lo",  sh_f_xz[1] - 0.05, el_f_xz[1] - 0.12)
+    bind_arm_elbow_clean(part_objs["Arm_Far"],  "arm_far_up",  "arm_far_lo",  sh_f_xz, el_f_xz)
     bind_part_gradient(part_objs["Coat_L"], "coat_L_mid", "coat_L_tip", coat_l_h[1], coat_l_t[1])
     bind_part_gradient(part_objs["Coat_R"], "coat_R_mid", "coat_R_tip", coat_r_h[1], coat_r_t[1])
     bind_part_single(part_objs["Coat_InnerBack"], "coat_inner")
@@ -446,14 +533,40 @@ def build_rig_for_view(scene, vname, col, part_objs, fist_obj, scissor_objs):
         set_bone_world_loc("chest_bust", 0.0, 0.0, 0.016 * s_bust)
         pb["chest_bust"].scale = (1.0 - 0.032 * s_bust, 1.0, 1.0 + 0.048 * s_bust)
 
-        # Expressive silky S-wave breeze on coat & hair (matching RUN v21 richness at gentle idle scale!)
+        # Expressive silky S-wave breeze on coat!
         set_bone_world_rot("coat_L_mid", ry_deg=(+5.2 * s_lag1) * sign)
         set_bone_world_rot("coat_L_tip", ry_deg=(+8.2 * s_lag2) * sign)
         set_bone_world_rot("coat_R_mid", ry_deg=(-4.8 * s_lag1) * sign)
         set_bone_world_rot("coat_R_tip", ry_deg=(-7.6 * s_lag2) * sign)
         set_bone_world_rot("coat_inner", ry_deg=(+2.6 * s_lag2) * sign)
-        set_bone_world_rot("hair_mid",   ry_deg=(+4.4 * s_lag1) * sign)
-        set_bone_world_rot("hair_tip",   ry_deg=(+7.2 * s_lag2) * sign)
+
+        # SCHEME A: Silky 3-strand x 3-segment idle breeze S-wave + subtle breathing float/flare!
+        set_bone_world_rot("hair_back_up",  ry_deg=(+2.0 +  5.8 * math.sin(ph - 0.70) + 1.4 * math.sin(2.0 * ph - 0.90)) * sign)
+        set_bone_world_rot("hair_back_mid", ry_deg=(+1.5 +  9.2 * math.sin(ph - 1.55) + 2.0 * math.sin(2.0 * ph - 1.80)) * sign)
+        set_bone_world_rot("hair_back_tip", ry_deg=(+1.0 + 13.5 * math.sin(ph - 2.45) + 2.5 * math.sin(2.0 * ph - 2.70)) * sign)
+        set_bone_world_loc(
+            "hair_back_tip",
+            dx=(-0.012 * math.sin(ph - 1.85)) * sign,
+            dz=+0.016 * math.sin(ph - 1.40),
+        )
+        set_bone_world_rot("hair_ctr_up",   ry_deg=(+1.5 +  4.0 * math.sin(ph - 0.95)) * sign)
+        set_bone_world_rot("hair_ctr_mid",  ry_deg=(+1.0 +  6.8 * math.sin(ph - 1.80)) * sign)
+        set_bone_world_rot("hair_ctr_tip",  ry_deg=(+0.8 + 10.2 * math.sin(ph - 2.70)) * sign)
+        set_bone_world_loc("hair_ctr_tip",  dz=+0.012 * math.sin(ph - 1.65))
+        set_bone_world_rot("hair_front_up",  ry_deg=(-1.0 -  4.8 * math.sin(ph - 1.15) - 1.2 * math.sin(2.0 * ph - 1.20)) * sign)
+        set_bone_world_rot("hair_front_mid", ry_deg=(-0.8 -  7.8 * math.sin(ph - 2.00) - 1.8 * math.sin(2.0 * ph - 2.10)) * sign)
+        set_bone_world_rot("hair_front_tip", ry_deg=(-0.6 - 11.2 * math.sin(ph - 2.90) - 2.2 * math.sin(2.0 * ph - 3.00)) * sign)
+        set_bone_world_loc(
+            "hair_front_tip",
+            dx=(+0.010 * math.sin(ph - 1.75)) * sign,
+            dz=+0.014 * math.sin(ph - 1.35),
+        )
+
+        # SCHEME B: Gentle cheek sidelock tips breathing smoothly (face & temple 100% clean!)
+        set_bone_world_rot("sidelock_back",  ry_deg=(+1.5 + 6.5 * math.sin(ph - 1.55)) * sign)
+        set_bone_world_loc("sidelock_back",  dz=+0.004 * math.sin(ph - 1.35))
+        set_bone_world_rot("sidelock_front", ry_deg=(-1.2 - 5.5 * math.sin(ph - 1.85)) * sign)
+        set_bone_world_loc("sidelock_front", dz=+0.004 * math.sin(ph - 1.60))
 
         # Lock BOTH legs & feet 100% horizontally (0.000m outward splay, 0.000m foot slip!)
         # Counter-translate thigh roots by -dz_pelv so feet stay dead-planted while upper body bobs vertically!

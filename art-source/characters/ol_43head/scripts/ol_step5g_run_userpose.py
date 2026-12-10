@@ -488,9 +488,20 @@ def build_side_rig_userpose(vname, col, part_objs, arm_vcarry_obj, fist_vcarry_o
 
     add_bone("chest_bust", bust_xz, bust_tip, -0.06, "pelvis")
 
-    add_bone("hair_1", hair_0, hair_1, 0.125, "head")
-    add_bone("hair_2", hair_1, hair_2, 0.125, "hair_1")
-    add_bone("hair_3", hair_2, hair_3, 0.125, "hair_2")
+    # 3-layer x 3-segment silky streaming HairBack_Side (Top flyaway / Mid core / Low under-curtain)
+    hair_layers = [
+        ("hair_top", +0.10),
+        ("hair_mid",  0.00),
+        ("hair_low", -0.10),
+    ]
+    for lname, dz_l in hair_layers:
+        h0 = (hair_0[0], hair_0[1] + dz_l)
+        h1 = (hair_1[0], hair_1[1] + dz_l)
+        h2 = (hair_2[0], hair_2[1] + dz_l)
+        h3 = (hair_3[0], hair_3[1] + dz_l)
+        add_bone(f"{lname}_1", h0, h1, 0.125, "head")
+        add_bone(f"{lname}_2", h1, h2, 0.125, f"{lname}_1")
+        add_bone(f"{lname}_3", h2, h3, 0.125, f"{lname}_2")
 
     add_bone("coat_o_1", coat_o_0, coat_o_1, 0.085, "pelvis")
     add_bone("coat_o_2", coat_o_1, coat_o_2, 0.085, "coat_o_1")
@@ -643,8 +654,50 @@ def build_side_rig_userpose(vname, col, part_objs, arm_vcarry_obj, fist_vcarry_o
         mod.object = arm_obj
         mod.use_deform_preserve_volume = True
 
+    def bind_hairback_side_3x3(obj, p0_xz, p1_xz, p2_xz, p3_xz):
+        z_layers = [("hair_top", 1.23), ("hair_mid", 1.11), ("hair_low", 0.99)]
+        sigma_z = 0.095
+        vgs = {}
+        for lname, _ in z_layers:
+            for seg in ("1", "2", "3"):
+                bname = f"{lname}_{seg}"
+                vgs[bname] = obj.vertex_groups.new(name=bname)
+        p0 = Vector((p0_xz[0], p0_xz[1]))
+        p3 = Vector((p3_xz[0], p3_xz[1]))
+        dv = p3 - p0
+        L = max(1e-5, dv.length)
+        u = dv / L
+        s1 = (Vector((p1_xz[0], p1_xz[1])) - p0).dot(u) / L
+        s2 = (Vector((p2_xz[0], p2_xz[1])) - p0).dot(u) / L
+        for v in obj.data.vertices:
+            wz_raw = [math.exp(-0.5 * ((v.co.z - zc) / sigma_z) ** 2) for _, zc in z_layers]
+            wz_sum = sum(wz_raw) + 1e-8
+            wz = [w / wz_sum for w in wz_raw]
+            s = max(0.0, min(1.0, (Vector((v.co.x, v.co.z)) - p0).dot(u) / L))
+            if s <= s1:
+                t = max(0.0, min(1.0, s / max(1e-4, s1)))
+                w2 = 0.5 * (t * t * (3.0 - 2.0 * t))
+                ws = (1.0 - w2, w2, 0.0)
+            elif s <= s2:
+                t = max(0.0, min(1.0, (s - s1) / max(1e-4, s2 - s1)))
+                w1 = 0.5 * (1.0 - t)
+                w3 = 0.5 * t
+                ws = (w1, 1.0 - w1 - w3, w3)
+            else:
+                t = max(0.0, min(1.0, (s - s2) / max(1e-4, 1.0 - s2)))
+                w3 = 0.5 + 0.5 * (t * t * (3.0 - 2.0 * t))
+                ws = (0.0, 1.0 - w3, w3)
+            for (lname, _), wzi in zip(z_layers, wz):
+                for seg, wsi in zip(("1", "2", "3"), ws):
+                    w = wzi * wsi
+                    if w > 1e-4:
+                        vgs[f"{lname}_{seg}"].add([v.index], w, "REPLACE")
+        mod = obj.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm_obj
+        mod.use_deform_preserve_volume = True
+
     bind_single(part_objs["Head_Side"], "head")
-    bind_3bone_chain(part_objs["HairBack_Side"], "hair_1", "hair_2", "hair_3", hair_0, hair_1, hair_2, hair_3)
+    bind_hairback_side_3x3(part_objs["HairBack_Side"], hair_0, hair_1, hair_2, hair_3)
     bind_3bone_chain(part_objs["Coat_Outer_Side"], "coat_o_1", "coat_o_2", "coat_o_3", coat_o_0, coat_o_1, coat_o_2, coat_o_3)
     bind_axis_gradient(part_objs["Coat_Under_Side"], "coat_u_1", "coat_u_2", coat_u_0, coat_u_2, mid_split=coat_u_1, band=0.08)
     # Smoothly skin Coat_Lining_Bridge vertically between coat_u_1 (bottom) and coat_o_1/coat_o_2 (top)!
@@ -833,9 +886,23 @@ def build_side_rig_userpose(vname, col, part_objs, arm_vcarry_obj, fist_vcarry_o
             set_world_rot("coat_u_1", ry_deg=cu1 * sign)
             set_world_rot("coat_u_2", ry_deg=cu2 * sign)
 
-            set_world_rot("hair_1", ry_deg=hr1 * sign)
-            set_world_rot("hair_2", ry_deg=hr2 * sign)
-            set_world_rot("hair_3", ry_deg=hr3 * sign)
+            # 3-layer x 3-segment silky streaming wind-wave hair (phase-staggered top/mid/low + vertical fan breath!)
+            phi_h = 2.0 * math.pi * ((f_i - 1) % 8) / 8.0
+            # Top flyaway strand (leads -0.38 rad, airier whip + upward billow)
+            set_world_rot("hair_top_1", ry_deg=(-6.0 + 17.0 * math.cos(phi_h + 0.18)) * sign)
+            set_world_rot("hair_top_2", ry_deg=(+3.0 + 23.0 * math.cos(phi_h - 1.15)) * sign)
+            set_world_rot("hair_top_3", ry_deg=(+4.0 + 32.0 * math.cos(phi_h - 2.25)) * sign)
+            set_world_loc("hair_top_3", dz=+0.024 * math.sin(phi_h - 1.40))
+            # Mid core stream
+            set_world_rot("hair_mid_1", ry_deg=hr1 * sign)
+            set_world_rot("hair_mid_2", ry_deg=hr2 * sign)
+            set_world_rot("hair_mid_3", ry_deg=hr3 * sign)
+            set_world_loc("hair_mid_3", dz=+0.012 * math.sin(phi_h - 1.70))
+            # Lower under-curtain (lags +0.42 rad, opens downward/outward for volume breathing!)
+            set_world_rot("hair_low_1", ry_deg=(-3.0 + 13.0 * math.cos(phi_h - 0.62)) * sign)
+            set_world_rot("hair_low_2", ry_deg=(+1.0 + 19.0 * math.cos(phi_h - 1.97)) * sign)
+            set_world_rot("hair_low_3", ry_deg=(+1.0 + 26.0 * math.cos(phi_h - 3.07)) * sign)
+            set_world_loc("hair_low_3", dz=-0.022 * math.sin(phi_h - 1.90))
 
             # 5 & 6) Continuous Sinusoidal Giant Scissors Swing + Locked Reference Palm-Out Hand + Open V-Arm IK!
             bpy.context.view_layer.update()

@@ -152,6 +152,8 @@ func _reload_ol_sheets() -> void:
 	for ok in [
 		"stay_armed_right", "stay_armed_left",
 		"stay_unarmed_right", "stay_unarmed_left",
+		"move_armed_right", "move_armed_left",
+		"move_unarmed_right", "move_unarmed_left",
 		"run_armed_right", "run_armed_left",
 		"run_unarmed_right", "run_unarmed_left",
 	]:
@@ -783,7 +785,7 @@ func _update_player(delta: float) -> void:
 func _apply_player_frame() -> void:
 	var use_ol: bool = (party.size() > active_idx and String(party[active_idx]["id"]) == "ol" and not atk_active)
 	if use_ol:
-		var act := "stay" if anim_state == "armed_stay" else "run"
+		var act := "stay" if anim_state == "armed_stay" else ("move" if anim_state == "armed_move" else "run")
 		var arm_tag := "armed" if ol_armed else "unarmed"
 		var okey := "%s_%s_%s" % [act, arm_tag, facing]
 		var otex: Texture2D = ol_sheets.get(okey, null)

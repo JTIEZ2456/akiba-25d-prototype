@@ -20,6 +20,17 @@
     "skirt": "matte deep purple asymmetrical side-laced high-waist miniskirt (NOT black latex)",
     "legs": "matte sheer dark-brown/black pantyhose with subtle small tear on inner thigh peeking just below skirt hem, NO garter straps, matte purple ankle-strap stiletto heels"
   },
+  "face_lora": {
+    "filename": "ol_neesan_face_il_v1.safetensors",
+    "installed_path": "E:/Comfy-Desktop/ComfyUI-Shared/models/loras/ol_neesan_face_il_v1.safetensors",
+    "backup_dir": "f:/gemini/akiba-25d-prototype/art-source/characters/ol_43head/lora_face/final_v1_out",
+    "base_checkpoint": "waiIllustriousSDXL_v170.safetensors",
+    "trigger_word": "ol_neesan",
+    "recommended_anchor_tags": "ol_neesan, dark purple-black hair, purple inner hair, purple eyes",
+    "recommended_weight": "0.85 - 0.95 (sweet spot: 0.90)",
+    "training_spec": "UNet-only LoRA, dim=32, alpha=16, 20 curated 1024x1024 multi-angle/multi-expression/multi-outfit images, 640 steps, bf16, AdamW8bit, min_snr_gamma=5",
+    "notes": "Locks face geometry, almond purple eyes, thin eyebrows, and hime-cut bangs/sidelocks while remaining 100% outfit- and expression-agnostic. Avoid stacking >1.4x weighted negative tags (causes CFG burn); keep negative prompt clean and unweighted."
+  },
   "recommended_permanent_locks": {
     "option_1_immediate": "Direct face-anchor graft from ol_L1_MASTER_FIXED.png + 2nd-pass waiIllustriousSDXL_v170 FACE_POS/FACE_NEG low-denoise (0.20-0.26) harmonization",
     "option_2_ipadapter": "Install ComfyUI_IPAdapter_plus + CLIP-Vision ViT-H/G + IP-Adapter Plus Face SDXL to inject ol_L1_MASTER_FIXED.png directly into every local generation",
