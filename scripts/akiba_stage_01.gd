@@ -12,11 +12,14 @@ extends Node3D
 ##       [6] Toggle 3D Perspective <-> Orthographic Camera
 
 const Roster = preload("res://scripts/character_roster.gd")
+const SpinePlayerScript = preload("res://scripts/spine_2d_player.gd")
 
 const FINA_DIR := "res://assets/sprites/fina/"
 const OL_DIR   := "res://assets/sprites/ol_43head/"
 const BG_DIR   := "res://assets/bg/"
 const TEX_DIR  := "res://assets/textures_3d/"
+const OL_SPINE_JSON  := "res://assets/spine/ol/OL.json"
+const OL_SPINE_ATLAS := "res://assets/spine/ol/OL.atlas"
 
 const FINA_FRAME_PX := 200
 const FINA_FOOT_OFFSET_PX := 56.0
@@ -82,6 +85,9 @@ var party: Array[Dictionary] = []
 var active_idx: int = 0
 var switch_cd: float = 0.0
 var fever_timer: float = 0.0
+var broken_clothes_enabled: bool = false
+var esc_menu_open: bool = false
+var esc_active_tab: int = 0
 
 # 3-Hit Combo State
 var atk_active: bool = false
@@ -101,8 +107,9 @@ var popups: Array[Dictionary] = []
 var hud_layer: CanvasLayer
 var hud_portrait_bg: Panel
 var hud_portrait: TextureRect
+var hud_portrait_spine: SpinePlayerScript
 var hud_bottom_panel: PanelContainer
-var hud_right_panel: PanelContainer
+var hud_menu_btn: Button
 var hud_name_lbl: Label
 var hud_hp_bar: ProgressBar
 var hud_hp_val_lbl: Label
@@ -110,9 +117,19 @@ var hud_ex_bar: ProgressBar
 var hud_ex_val_lbl: Label
 var hud_status_lbl: Label
 var hud_party_lbl: Label
-var hud_debug_lbl: Label
 var hud_fever_banner: Label
 var popup_root: Control
+
+# ESC Pause / Settings / Controls Modal Nodes
+var hud_esc_overlay: ColorRect
+var esc_stage_info_lbl: Label
+var esc_tab_btns: Array[Button] = []
+var esc_tab_pages: Array[Control] = []
+var esc_layer_btns: Dictionary = {}
+var esc_cam_btn: Button
+var esc_armed_btn: Button
+var esc_broken_btn: Button
+var esc_scale_lbl: Label
 
 
 func _load_tex(res_path: String) -> Texture2D:
@@ -526,13 +543,16 @@ func _refresh_enemy_label(e: Dictionary) -> void:
 # INPUT & CHARACTER TAG-IN SWITCH WITH ASSIST ENTRY ATTACK (Q / E)
 # ==============================================================================
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		_set_esc_menu_open(not esc_menu_open)
+		return
+	if esc_menu_open:
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_trigger_attack()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_ESCAPE:
-				get_tree().quit()
 			KEY_J:
 				_trigger_attack()
 			KEY_Q:
@@ -545,49 +565,41 @@ func _unhandled_input(event: InputEvent) -> void:
 					player_on_ground = false
 					_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.25, 0.95, 0.22, Color(0.95, 0.95, 1.0))
 			KEY_T:
-				# Quick Debug Test: Take hit to verify HP drop -> Guard Break -> Overdrive!
-				var cur_attr: int = party[active_idx]["strong_attr"]
-				_damage_player(26.0, cur_attr, "測試傷害")
+				_trigger_test_hit()
+			KEY_P:
+				_toggle_broken_clothes()
 			KEY_V:
-				ol_armed = !ol_armed
-				var mode_txt := "OL 持巨剪 (Armed)" if ol_armed else "OL 徒手 (Unarmed)"
-				_spawn_popup(player_body.position + Vector3(0.0, 2.25, 0.0), mode_txt, Color(0.96, 0.42, 0.76))
-				_apply_player_frame()
+				_toggle_ol_armed()
 			KEY_B:
-				_reload_ol_sheets()
-				_spawn_popup(player_body.position + Vector3(0.0, 2.35, 0.0), "已熱重載 OL 序列圖!", Color(0.55, 1.0, 0.58))
-				_apply_player_frame()
+				_reload_ol_sheets_action()
 			KEY_MINUS:
-				player_sprite.pixel_size = clampf(player_sprite.pixel_size - 0.0005, 0.0075, 0.0200)
-				_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "角色比例: %.4f (高 %.2fm)" % [player_sprite.pixel_size, 116.0 * player_sprite.pixel_size], Color(0.55, 0.92, 1.0))
-				_apply_player_frame()
+				_adjust_player_scale(-0.0005)
 			KEY_EQUAL:
-				player_sprite.pixel_size = clampf(player_sprite.pixel_size + 0.0005, 0.0075, 0.0200)
-				_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "角色比例: %.4f (高 %.2fm)" % [player_sprite.pixel_size, 116.0 * player_sprite.pixel_size], Color(0.55, 0.92, 1.0))
-				_apply_player_frame()
+				_adjust_player_scale(+0.0005)
 			KEY_R:
 				_reset_stage()
 			KEY_1:
-				layer_sky.visible = !layer_sky.visible
+				_toggle_world_layer("sky")
 			KEY_2:
-				layer_clouds.visible = !layer_clouds.visible
+				_toggle_world_layer("clouds")
 			KEY_3:
-				layer_highrise.visible = !layer_highrise.visible
+				_toggle_world_layer("highrise")
 			KEY_4:
-				layer_buildings.visible = !layer_buildings.visible
+				_toggle_world_layer("buildings")
 			KEY_5:
-				layer_props_3d.visible = !layer_props_3d.visible
+				_toggle_world_layer("props")
 			KEY_6:
-				cam_is_ortho = !cam_is_ortho
-				camera.projection = Camera3D.PROJECTION_ORTHOGONAL if cam_is_ortho else Camera3D.PROJECTION_PERSPECTIVE
+				_toggle_camera_projection()
 			KEY_H:
-				if hud_right_panel != null:
-					hud_right_panel.visible = !hud_right_panel.visible
+				if hud_menu_btn != null:
+					hud_menu_btn.visible = not hud_menu_btn.visible
 		_update_hud()
 
 
 func _reset_stage() -> void:
 	party = Roster.create_default_party()
+	for ch in party:
+		ch["broken"] = broken_clothes_enabled
 	active_idx = 0
 	fever_timer = 0.0
 	atk_active = false
@@ -599,8 +611,95 @@ func _reset_stage() -> void:
 			pr["node"].queue_free()
 	projectiles.clear()
 	_spawn_stage_enemies()
+	if hud_portrait_spine != null and hud_portrait_spine.has_animation("idle"):
+		hud_portrait_spine.set_animation("idle", true, 0.0)
 	_sync_active_visuals()
 	_spawn_popup(player_body.position + Vector3(0.0, 2.2, 0.0), "關卡重置!", Color(0.55, 0.96, 1.0))
+
+
+func _toggle_broken_clothes() -> void:
+	broken_clothes_enabled = not broken_clothes_enabled
+	for ch in party:
+		ch["broken"] = broken_clothes_enabled
+	if not broken_clothes_enabled and hud_portrait_spine != null and hud_portrait_spine.has_animation("idle"):
+		hud_portrait_spine.set_animation("idle", true, 0.08)
+	_sync_active_visuals()
+	_sync_esc_menu_controls()
+	_update_hud()
+	var msg: String = "破衣模式：開啟" if broken_clothes_enabled else "破衣模式：關閉"
+	var col: Color = Color(1.0, 0.45, 0.78) if broken_clothes_enabled else Color(0.65, 0.85, 1.0)
+	_spawn_popup(player_body.position + Vector3(0.0, 2.35, 0.0), msg, col)
+
+
+func _set_esc_menu_open(open_state: bool) -> void:
+	esc_menu_open = open_state
+	if hud_esc_overlay != null:
+		hud_esc_overlay.visible = esc_menu_open
+	if esc_menu_open:
+		_sync_esc_menu_controls()
+
+
+func _set_esc_tab(tab_idx: int) -> void:
+	esc_active_tab = clampi(tab_idx, 0, esc_tab_pages.size() - 1)
+	for i in range(esc_tab_pages.size()):
+		esc_tab_pages[i].visible = (i == esc_active_tab)
+	for i in range(esc_tab_btns.size()):
+		var active: bool = (i == esc_active_tab)
+		_style_menu_button(
+			esc_tab_btns[i],
+			Color(0.16, 0.34, 0.48, 0.96) if active else Color(0.10, 0.13, 0.20, 0.92),
+			Color(0.38, 0.90, 1.0, 0.98) if active else Color(0.26, 0.32, 0.44, 0.85),
+			Color(0.98, 0.99, 1.0) if active else Color(0.72, 0.78, 0.88)
+		)
+
+
+func _toggle_world_layer(layer_key: String) -> void:
+	match layer_key:
+		"sky": layer_sky.visible = not layer_sky.visible
+		"clouds": layer_clouds.visible = not layer_clouds.visible
+		"highrise": layer_highrise.visible = not layer_highrise.visible
+		"buildings": layer_buildings.visible = not layer_buildings.visible
+		"props": layer_props_3d.visible = not layer_props_3d.visible
+	_sync_esc_menu_controls()
+
+
+func _toggle_camera_projection() -> void:
+	cam_is_ortho = not cam_is_ortho
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if cam_is_ortho else Camera3D.PROJECTION_PERSPECTIVE
+	_sync_esc_menu_controls()
+
+
+func _toggle_ol_armed() -> void:
+	ol_armed = not ol_armed
+	var mode_txt: String = "OL 持巨剪 (Armed)" if ol_armed else "OL 徒手 (Unarmed)"
+	_spawn_popup(player_body.position + Vector3(0.0, 2.25, 0.0), mode_txt, Color(0.96, 0.42, 0.76))
+	_apply_player_frame()
+	_sync_esc_menu_controls()
+
+
+func _reload_ol_sheets_action() -> void:
+	_reload_ol_sheets()
+	_spawn_popup(player_body.position + Vector3(0.0, 2.35, 0.0), "已熱重載 OL 序列圖!", Color(0.55, 1.0, 0.58))
+	_apply_player_frame()
+
+
+func _adjust_player_scale(delta_px: float) -> void:
+	player_sprite.pixel_size = clampf(player_sprite.pixel_size + delta_px, 0.0075, 0.0200)
+	_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "角色比例: %.4f (高 %.2fm)" % [player_sprite.pixel_size, 116.0 * player_sprite.pixel_size], Color(0.55, 0.92, 1.0))
+	_apply_player_frame()
+	_sync_esc_menu_controls()
+
+
+func _reset_player_scale() -> void:
+	player_sprite.pixel_size = 0.0120
+	_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "角色比例重設: 0.0120 (高 1.39m)", Color(0.55, 0.92, 1.0))
+	_apply_player_frame()
+	_sync_esc_menu_controls()
+
+
+func _trigger_test_hit() -> void:
+	var cur_attr: int = int(party[active_idx]["strong_attr"])
+	_damage_player(26.0, cur_attr, "測試傷害")
 
 
 func _switch_character(step: int) -> void:
@@ -655,6 +754,9 @@ func _trigger_attack() -> void:
 # MAIN SIMULATION LOOP (2.5D Movement, 3-Hit Combo, Enemies, Parallax Clouds, 3D VFX)
 # ==============================================================================
 func _process(delta: float) -> void:
+	if esc_menu_open:
+		_update_hud()
+		return
 	if switch_cd > 0.0:
 		switch_cd = maxf(0.0, switch_cd - delta)
 	if fever_timer > 0.0:
@@ -873,19 +975,15 @@ func _damage_player(raw_dmg: float, src_attr: int, src_label: String) -> void:
 	cam_shake = 0.18
 	_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "-%d (%s)" % [int(round(dmg)), src_label], Color(1.0, 0.36, 0.42))
 
+	# Play OL Spine CLICK hit reaction when OL Spine standing portrait is active
+	var is_ol_active: bool = (String(ch["id"]) == "ol")
+	var is_broken: bool = bool(ch["broken"])
+	if is_ol_active and not is_broken and hud_portrait_spine != null and hud_portrait_spine.has_animation("click"):
+		hud_portrait_spine.play_oneshot("click", "idle", 0.05, 0.14)
+
 	# Favored attribute damage builds Excitement!
 	if src_attr == ch["strong_attr"]:
 		_add_excitement(ch, 16.0)
-
-	# Check Guard Break at <= 50% HP!
-	if not ch["broken"] and ch["hp"] <= ch["max_hp"] * 0.50:
-		ch["broken"] = true
-		var delta_ex: float = ch["break_excite_delta"]
-		_add_excitement(ch, delta_ex)
-		_sync_active_visuals()
-		var sign_txt := "+%d%% 能量" % int(delta_ex) if delta_ex >= 0 else "%d%% 能量" % int(delta_ex)
-		_spawn_popup(player_body.position + Vector3(0.0, 2.45, 0.0), "護盾破損! (%s)" % sign_txt, Color(1.0, 0.42, 0.78))
-		_spawn_3d_sparks(player_body.position + Vector3(0.0, 0.9, 0.0), Vector3(0.0, 3.0, 0.0), 20, Color(1.0, 0.55, 0.82))
 
 
 # ==============================================================================
@@ -1077,6 +1175,18 @@ func _build_hud() -> void:
 	hud_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(hud_portrait)
 
+	# Spine 4.2 Animated Standing Portrait for OL (立繪 1: idle loop + click on hit!)
+	hud_portrait_spine = SpinePlayerScript.new()
+	hud_portrait_spine.position = Vector2(-24, 148)
+	hud_portrait_spine.size = Vector2(360, 620)
+	hud_portrait_spine.z_index = 5
+	hud_portrait_spine.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if hud_portrait_spine.load_spine(OL_SPINE_JSON, OL_SPINE_ATLAS):
+		hud_portrait_spine.set_animation("idle", true, 0.0)
+	else:
+		push_warning("[Akiba25D] Falling back to static OL standing portrait.")
+	hud_layer.add_child(hud_portrait_spine)
+
 	# Bottom-Left: Info & Gauge Bar Panel rendered IN FRONT OF the lower standing portrait (higher priority!)
 	hud_bottom_panel = _make_panel(Vector2(12, 568), Vector2(416, 138), Color(0.95, 0.35, 0.65, 0.94))
 	hud_bottom_panel.z_index = 10
@@ -1091,6 +1201,7 @@ func _build_hud() -> void:
 	hud_name_lbl = Label.new()
 	hud_name_lbl.add_theme_font_size_override("font_size", 16)
 	hud_name_lbl.add_theme_color_override("font_color", Color(0.98, 0.98, 1.0))
+	hud_name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(hud_name_lbl)
 
 	# HP Row: Crisp styled emerald bar + numeric readout
@@ -1137,13 +1248,18 @@ func _build_hud() -> void:
 	hud_party_lbl.modulate = Color(0.76, 0.86, 1.0)
 	vb.add_child(hud_party_lbl)
 
-	# Top-Right: Background Layer & 3D Debug + Controls Panel (toggleable with [H])
-	hud_right_panel = _make_panel(Vector2(760, 14), Vector2(506, 152), Color(0.35, 0.85, 1.0, 0.78))
-	hud_right_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud_layer.add_child(hud_right_panel)
-	hud_debug_lbl = Label.new()
-	hud_debug_lbl.add_theme_font_size_override("font_size", 13)
-	hud_right_panel.add_child(hud_debug_lbl)
+	# Top-Right: Minimal [ESC] Menu Pill Button (replaces cluttered debug text block!)
+	hud_menu_btn = Button.new()
+	hud_menu_btn.text = "[ESC] 選單 / 設定"
+	hud_menu_btn.position = Vector2(1118, 14)
+	hud_menu_btn.size = Vector2(148, 34)
+	hud_menu_btn.z_index = 12
+	hud_menu_btn.focus_mode = Control.FOCUS_NONE
+	hud_menu_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud_menu_btn.add_theme_font_size_override("font_size", 13)
+	_style_menu_button(hud_menu_btn, Color(0.06, 0.09, 0.16, 0.86), Color(0.35, 0.85, 1.0, 0.85), Color(0.92, 0.97, 1.0))
+	hud_menu_btn.pressed.connect(func() -> void: _set_esc_menu_open(not esc_menu_open))
+	hud_layer.add_child(hud_menu_btn)
 
 	# Center-Top Overdrive Banner
 	hud_fever_banner = Label.new()
@@ -1152,6 +1268,351 @@ func _build_hud() -> void:
 	hud_fever_banner.modulate = Color(1.0, 0.92, 0.32)
 	hud_fever_banner.visible = false
 	hud_layer.add_child(hud_fever_banner)
+
+	_build_esc_menu()
+
+
+func _build_esc_menu() -> void:
+	hud_esc_overlay = ColorRect.new()
+	hud_esc_overlay.color = Color(0.03, 0.04, 0.08, 0.64)
+	hud_esc_overlay.position = Vector2.ZERO
+	hud_esc_overlay.size = Vector2(1280, 720)
+	hud_esc_overlay.z_index = 40
+	hud_esc_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud_esc_overlay.visible = false
+	hud_layer.add_child(hud_esc_overlay)
+
+	var modal := _make_panel(Vector2(300, 110), Vector2(680, 500), Color(0.38, 0.88, 1.0, 0.92))
+	modal.size = Vector2(680, 500)
+	modal.z_index = 45
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	var m_st: StyleBoxFlat = modal.get_theme_stylebox("panel")
+	if m_st != null:
+		m_st.bg_color = Color(0.06, 0.08, 0.14, 0.96)
+		m_st.set_corner_radius_all(10)
+		m_st.set_content_margin_all(18)
+	hud_esc_overlay.add_child(modal)
+
+	var root_vb := VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 12)
+	modal.add_child(root_vb)
+
+	# ---- Modal Header ----
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	root_vb.add_child(header)
+
+	var title_vb := VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 2)
+	header.add_child(title_vb)
+
+	var title_lbl := Label.new()
+	title_lbl.text = "系統選單 · 除錯與設定"
+	title_lbl.add_theme_font_size_override("font_size", 19)
+	title_lbl.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	title_vb.add_child(title_lbl)
+
+	esc_stage_info_lbl = Label.new()
+	esc_stage_info_lbl.add_theme_font_size_override("font_size", 12)
+	esc_stage_info_lbl.add_theme_color_override("font_color", Color(0.62, 0.78, 0.94))
+	title_vb.add_child(esc_stage_info_lbl)
+
+	var close_btn := _make_menu_btn("✕", Vector2(34, 30))
+	close_btn.pressed.connect(func() -> void: _set_esc_menu_open(false))
+	header.add_child(close_btn)
+
+	# ---- Category Tabs ----
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 8)
+	root_vb.add_child(tab_row)
+
+	esc_tab_btns.clear()
+	esc_tab_pages.clear()
+	var tab_titles: Array[String] = ["畫面與圖層", "角色與測試", "操作說明"]
+	for i in range(tab_titles.size()):
+		var tb := _make_menu_btn(tab_titles[i], Vector2(130, 32))
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var idx: int = i
+		tb.pressed.connect(func() -> void: _set_esc_tab(idx))
+		tab_row.add_child(tb)
+		esc_tab_btns.append(tb)
+
+	var sep1 := HSeparator.new()
+	root_vb.add_child(sep1)
+
+	# ---- Tab Content Host ----
+	var content_host := Control.new()
+	content_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_host.custom_minimum_size = Vector2(0, 290)
+	root_vb.add_child(content_host)
+
+	# === TAB 0: 畫面與圖層 ===
+	var page_layers := VBoxContainer.new()
+	page_layers.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page_layers.add_theme_constant_override("separation", 12)
+	content_host.add_child(page_layers)
+	esc_tab_pages.append(page_layers)
+
+	page_layers.add_child(_make_section_label("背景圖層開關（遊戲中也可直接按 1～5 切換）"))
+	var layer_grid := GridContainer.new()
+	layer_grid.columns = 2
+	layer_grid.add_theme_constant_override("h_separation", 10)
+	layer_grid.add_theme_constant_override("v_separation", 10)
+	page_layers.add_child(layer_grid)
+
+	esc_layer_btns.clear()
+	var layer_defs: Array = [
+		{"key": "sky", "label": "[1] 藍天背景"},
+		{"key": "clouds", "label": "[2] 飄動雲朵"},
+		{"key": "highrise", "label": "[3] 遠景高樓"},
+		{"key": "buildings", "label": "[4] 2-3F 商店街"},
+		{"key": "props", "label": "[5] 3D 街道物件"},
+	]
+	for ld_var in layer_defs:
+		var ld: Dictionary = ld_var
+		var lkey: String = String(ld["key"])
+		var btn := _make_menu_btn(String(ld["label"]), Vector2(0, 36))
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(func() -> void: _toggle_world_layer(lkey))
+		layer_grid.add_child(btn)
+		esc_layer_btns[lkey] = {"btn": btn, "label": String(ld["label"])}
+
+	page_layers.add_child(_make_section_label("鏡頭投影設定"))
+	esc_cam_btn = _make_menu_btn("[6] 鏡頭模式：3D 透視", Vector2(0, 38))
+	esc_cam_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	esc_cam_btn.pressed.connect(_toggle_camera_projection)
+	page_layers.add_child(esc_cam_btn)
+
+	# === TAB 1: 角色與測試 ===
+	var page_char := VBoxContainer.new()
+	page_char.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page_char.add_theme_constant_override("separation", 12)
+	content_host.add_child(page_char)
+	esc_tab_pages.append(page_char)
+
+	page_char.add_child(_make_section_label("角色狀態與外觀"))
+	var char_row := HBoxContainer.new()
+	char_row.add_theme_constant_override("separation", 10)
+	page_char.add_child(char_row)
+
+	esc_armed_btn = _make_menu_btn("[V] OL 持武：扛巨剪", Vector2(0, 38))
+	esc_armed_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	esc_armed_btn.pressed.connect(_toggle_ol_armed)
+	char_row.add_child(esc_armed_btn)
+
+	esc_broken_btn = _make_menu_btn("[P] 破衣模式：關", Vector2(0, 38))
+	esc_broken_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	esc_broken_btn.pressed.connect(_toggle_broken_clothes)
+	char_row.add_child(esc_broken_btn)
+
+	page_char.add_child(_make_section_label("角色顯示比例微調（快捷鍵 - / =）"))
+	var scale_row := HBoxContainer.new()
+	scale_row.add_theme_constant_override("separation", 8)
+	page_char.add_child(scale_row)
+
+	var scale_dec_btn := _make_menu_btn("－ 縮小", Vector2(96, 34))
+	scale_dec_btn.pressed.connect(func() -> void: _adjust_player_scale(-0.0005))
+	scale_row.add_child(scale_dec_btn)
+
+	esc_scale_lbl = Label.new()
+	esc_scale_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	esc_scale_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	esc_scale_lbl.add_theme_font_size_override("font_size", 14)
+	esc_scale_lbl.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
+	scale_row.add_child(esc_scale_lbl)
+
+	var scale_inc_btn := _make_menu_btn("＋ 放大", Vector2(96, 34))
+	scale_inc_btn.pressed.connect(func() -> void: _adjust_player_scale(+0.0005))
+	scale_row.add_child(scale_inc_btn)
+
+	var scale_rst_btn := _make_menu_btn("預設", Vector2(72, 34))
+	scale_rst_btn.pressed.connect(_reset_player_scale)
+	scale_row.add_child(scale_rst_btn)
+
+	page_char.add_child(_make_section_label("快速測試功能"))
+	var test_row := HBoxContainer.new()
+	test_row.add_theme_constant_override("separation", 10)
+	page_char.add_child(test_row)
+
+	var hit_btn := _make_menu_btn("[T] 測試受擊（播立繪 CLICK）", Vector2(0, 38))
+	hit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hit_btn.pressed.connect(func() -> void:
+		_set_esc_menu_open(false)
+		_trigger_test_hit()
+		_update_hud()
+	)
+	test_row.add_child(hit_btn)
+
+	var reload_btn := _make_menu_btn("[B] 熱重載 OL 序列圖", Vector2(0, 38))
+	reload_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reload_btn.pressed.connect(_reload_ol_sheets_action)
+	test_row.add_child(reload_btn)
+
+	# === TAB 2: 操作說明 ===
+	var page_help := HBoxContainer.new()
+	page_help.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page_help.add_theme_constant_override("separation", 16)
+	content_host.add_child(page_help)
+	esc_tab_pages.append(page_help)
+
+	var left_col := VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.add_theme_constant_override("separation", 8)
+	page_help.add_child(left_col)
+	left_col.add_child(_make_section_label("戰鬥與移動"))
+	for pair in [
+		["WASD / 方向鍵", "2.5D 移動"],
+		["Shift", "疾跑"],
+		["Space", "跳躍"],
+		["J / 滑鼠左鍵", "攻擊（三連斬）"],
+		["Q / E", "切換角色（援護進場）"],
+	]:
+		left_col.add_child(_make_keybind_row(pair[0], pair[1]))
+
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 8)
+	page_help.add_child(right_col)
+	right_col.add_child(_make_section_label("系統與除錯快捷鍵"))
+	for pair2 in [
+		["ESC", "開啟 / 關閉系統選單"],
+		["P / ESC 選單", "破衣模式切換"],
+		["V", "OL 持武 / 徒手切換"],
+		["1 ～ 5 / 6", "背景圖層 / 鏡頭切換"],
+		["- / =", "調整角色顯示比例"],
+		["T / B / R", "測試受擊 / 重載圖 / 重置"],
+		["H", "隱藏 / 顯示右上選單鈕"],
+	]:
+		right_col.add_child(_make_keybind_row(pair2[0], pair2[1]))
+
+	var sep2 := HSeparator.new()
+	root_vb.add_child(sep2)
+
+	# ---- Modal Footer ----
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 10)
+	root_vb.add_child(footer)
+
+	var reset_btn := _make_menu_btn("[R] 重置關卡", Vector2(130, 36))
+	reset_btn.pressed.connect(func() -> void:
+		_reset_stage()
+		_set_esc_menu_open(false)
+		_update_hud()
+	)
+	footer.add_child(reset_btn)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(spacer)
+
+	var quit_btn := _make_menu_btn("結束遊戲", Vector2(116, 36))
+	_style_menu_button(quit_btn, Color(0.32, 0.10, 0.16, 0.94), Color(0.95, 0.36, 0.45, 0.92), Color(1.0, 0.88, 0.90))
+	quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	footer.add_child(quit_btn)
+
+	var resume_btn := _make_menu_btn("繼續遊戲 (ESC)", Vector2(150, 36))
+	_style_menu_button(resume_btn, Color(0.14, 0.40, 0.56, 0.96), Color(0.42, 0.92, 1.0, 0.98), Color(1.0, 1.0, 1.0))
+	resume_btn.pressed.connect(func() -> void: _set_esc_menu_open(false))
+	footer.add_child(resume_btn)
+
+	_set_esc_tab(0)
+	_sync_esc_menu_controls()
+
+
+func _make_section_label(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", Color(0.56, 0.88, 1.0))
+	return lbl
+
+
+func _make_keybind_row(key_txt: String, desc_txt: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var klbl := Label.new()
+	klbl.text = key_txt
+	klbl.custom_minimum_size = Vector2(118, 0)
+	klbl.add_theme_font_size_override("font_size", 13)
+	klbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.46))
+	row.add_child(klbl)
+	var dlbl := Label.new()
+	dlbl.text = desc_txt
+	dlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dlbl.add_theme_font_size_override("font_size", 13)
+	dlbl.add_theme_color_override("font_color", Color(0.90, 0.93, 0.98))
+	row.add_child(dlbl)
+	return row
+
+
+func _make_menu_btn(text: String, min_sz: Vector2) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = min_sz
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	btn.add_theme_font_size_override("font_size", 13)
+	_style_menu_button(btn, Color(0.12, 0.16, 0.24, 0.95), Color(0.36, 0.46, 0.62, 0.9), Color(0.90, 0.94, 0.98))
+	return btn
+
+
+func _style_menu_button(btn: Button, bg_col: Color, border_col: Color, text_col: Color) -> void:
+	var st_norm := StyleBoxFlat.new()
+	st_norm.bg_color = bg_col
+	st_norm.border_color = border_col
+	st_norm.set_border_width_all(1)
+	st_norm.set_corner_radius_all(5)
+	st_norm.set_content_margin_all(6)
+	var st_hover: StyleBoxFlat = st_norm.duplicate()
+	st_hover.bg_color = bg_col.lightened(0.14)
+	var st_press: StyleBoxFlat = st_norm.duplicate()
+	st_press.bg_color = bg_col.darkened(0.12)
+	btn.add_theme_stylebox_override("normal", st_norm)
+	btn.add_theme_stylebox_override("hover", st_hover)
+	btn.add_theme_stylebox_override("pressed", st_press)
+	btn.add_theme_color_override("font_color", text_col)
+
+
+func _style_toggle_btn(btn: Button, is_on: bool, on_bg: Color, on_border: Color) -> void:
+	if is_on:
+		_style_menu_button(btn, on_bg, on_border, Color(0.98, 0.99, 1.0))
+	else:
+		_style_menu_button(btn, Color(0.12, 0.15, 0.22, 0.94), Color(0.32, 0.38, 0.50, 0.85), Color(0.68, 0.74, 0.84))
+
+
+func _sync_esc_menu_controls() -> void:
+	if hud_esc_overlay == null:
+		return
+	var vis_map: Dictionary = {
+		"sky": layer_sky.visible,
+		"clouds": layer_clouds.visible,
+		"highrise": layer_highrise.visible,
+		"buildings": layer_buildings.visible,
+		"props": layer_props_3d.visible,
+	}
+	for lkey_var in esc_layer_btns.keys():
+		var lkey: String = String(lkey_var)
+		var entry: Dictionary = esc_layer_btns[lkey]
+		var btn: Button = entry["btn"]
+		var is_on: bool = bool(vis_map.get(lkey, true))
+		btn.text = "%s：%s" % [String(entry["label"]), "開" if is_on else "關"]
+		_style_toggle_btn(btn, is_on, Color(0.12, 0.34, 0.38, 0.95), Color(0.32, 0.88, 0.92, 0.95))
+
+	if esc_cam_btn != null:
+		esc_cam_btn.text = "[6] 鏡頭投影：%s" % ("正交 (Orthographic)" if cam_is_ortho else "3D 透視 (Perspective)")
+		_style_toggle_btn(esc_cam_btn, not cam_is_ortho, Color(0.14, 0.28, 0.46, 0.95), Color(0.42, 0.78, 1.0, 0.95))
+
+	if esc_armed_btn != null:
+		esc_armed_btn.text = "[V] OL 持武：%s" % ("扛巨剪" if ol_armed else "徒手")
+		_style_toggle_btn(esc_armed_btn, ol_armed, Color(0.36, 0.18, 0.36, 0.95), Color(0.96, 0.45, 0.78, 0.95))
+
+	if esc_broken_btn != null:
+		esc_broken_btn.text = "[P] 破衣模式：%s" % ("開" if broken_clothes_enabled else "關")
+		_style_toggle_btn(esc_broken_btn, broken_clothes_enabled, Color(0.56, 0.14, 0.34, 0.95), Color(1.0, 0.48, 0.78, 0.95))
+
+	if esc_scale_lbl != null and player_sprite != null:
+		esc_scale_lbl.text = "%.4f（高約 %.2fm）" % [player_sprite.pixel_size, 116.0 * player_sprite.pixel_size]
 
 
 func _make_gauge_bar(min_sz: Vector2, fill_col: Color) -> ProgressBar:
@@ -1211,15 +1672,24 @@ func _update_popups(delta: float) -> void:
 
 func _update_hud() -> void:
 	var ch := party[active_idx]
-	var pkey: String = String(ch["id"]) + ("_broken" if ch["broken"] else "_normal")
-	hud_portrait.texture = portrait_tex.get(pkey, null)
 	var is_ol_port: bool = (String(ch["id"]) == "ol")
-	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
+	var is_broken: bool = bool(ch["broken"])
+	var use_ol_spine: bool = (is_ol_port and not is_broken and hud_portrait_spine != null and hud_portrait_spine.has_animation("idle"))
+	if hud_portrait_spine != null:
+		hud_portrait_spine.visible = use_ol_spine
+	hud_portrait.visible = not use_ol_spine
+	if not use_ol_spine:
+		var pkey: String = String(ch["id"]) + ("_broken" if is_broken else "_normal")
+		hud_portrait.texture = portrait_tex.get(pkey, null)
+		hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
 	if is_ol_port:
 		hud_portrait_bg.position = Vector2(12, 316)
 		hud_portrait_bg.size = Vector2(264, 390)
 		hud_portrait.position = Vector2(-24, 148)
 		hud_portrait.size = Vector2(360, 620)
+		if hud_portrait_spine != null:
+			hud_portrait_spine.position = Vector2(-24, 148)
+			hud_portrait_spine.size = Vector2(360, 620)
 	else:
 		hud_portrait_bg.position = Vector2(12, 412)
 		hud_portrait_bg.size = Vector2(152, 152)
@@ -1232,7 +1702,7 @@ func _update_hud() -> void:
 	if panel_st != null:
 		panel_st.border_color = ch["accent"]
 
-	var shield_txt := "(護盾破損)" if ch["broken"] else "(護盾正常)"
+	var shield_txt: String = "(破衣)" if is_broken else "(正常)"
 	hud_name_lbl.text = "%s  %s" % [ch["name"], shield_txt]
 	hud_hp_bar.max_value = ch["max_hp"]
 	hud_hp_bar.value = ch["hp"]
@@ -1246,7 +1716,7 @@ func _update_hud() -> void:
 	]
 	var prev_ch := party[(active_idx + 2) % 3]
 	var next_ch := party[(active_idx + 1) % 3]
-	hud_party_lbl.text = "[Q] 切 %s(%d%%)  |  [E] 切 %s(%d%%)  |  [T] 測試扣血" % [
+	hud_party_lbl.text = "[Q] 切 %s(%d%%)  |  [E] 切 %s(%d%%)  |  [T] 測試受擊" % [
 		prev_ch["name"], int(prev_ch["hp"]), next_ch["name"], int(next_ch["hp"])
 	]
 
@@ -1254,20 +1724,7 @@ func _update_hud() -> void:
 	if fever_timer > 0.0:
 		hud_fever_banner.text = "★ 超載覺醒：%s (%.1fs) ★" % [ch["virtue_name"], fever_timer]
 
-	hud_debug_lbl.text = (
-		"第一大關：秋葉原街道 (2.5D/3D 混合架構 · 座標 X=%.1f Z=%.1f)\n" % [player_body.position.x, player_body.position.z]
-		+ "圖層開關: [1]藍天:%s [2]雲朵:%s [3]高樓:%s [4]2-3F建物:%s [5]3D物件:%s\n" % [
-			"開" if layer_sky.visible else "關",
-			"開" if layer_clouds.visible else "關",
-			"開" if layer_highrise.visible else "關",
-			"開" if layer_buildings.visible else "關",
-			"開" if layer_props_3d.visible else "關",
+	if esc_menu_open and esc_stage_info_lbl != null:
+		esc_stage_info_lbl.text = "第一大關：秋葉原街道 (2.5D/3D 混合架構 · 座標 X=%.1f Z=%.1f)" % [
+			player_body.position.x, player_body.position.z
 		]
-		+ "[6] 鏡頭:%s | [V] OL持武:%s | [-/+] 角色比例:%.4f\n" % [
-			"正交" if cam_is_ortho else "3D透視",
-			"扛巨剪" if ol_armed else "徒手",
-			player_sprite.pixel_size,
-		]
-		+ "[WASD] 2.5D移動  [Shift] 疾跑  [Space] 跳躍  [J/左鍵] 攻擊(暫用三連斬)\n"
-		+ "[Q/E] 切換角色  [V] 持武/徒手  [H] 隱藏此提示  [T] 受擊  [R] 重置"
-	)
