@@ -1050,10 +1050,10 @@ func _build_hud() -> void:
 	popup_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(popup_root)
 
-	# Bottom-Left: Sleek Dark Backing Card framing the full-width P1 Standing Illustration cleanly!
+	# Bottom-Left: Sleek Dark Backing Card framing the full-width F5 Thigh-Up Standing Portrait cleanly!
 	hud_portrait_bg = Panel.new()
-	hud_portrait_bg.position = Vector2(12, 232)
-	hud_portrait_bg.size = Vector2(252, 474)
+	hud_portrait_bg.position = Vector2(12, 238)
+	hud_portrait_bg.size = Vector2(284, 468)
 	hud_portrait_bg.clip_contents = true
 	hud_portrait_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pbg_st := StyleBoxFlat.new()
@@ -1064,10 +1064,10 @@ func _build_hud() -> void:
 	hud_portrait_bg.add_theme_stylebox_override("panel", pbg_st)
 	hud_layer.add_child(hud_portrait_bg)
 
-	# Full-Width P1 Standing Illustration padded cleanly inside backing card (0px clipped left/right!)
+	# Full-Width F5 Thigh-Up Standing Portrait padded cleanly inside backing card (0px clipped left/right!)
 	hud_portrait = TextureRect.new()
-	hud_portrait.position = Vector2(8, 6)
-	hud_portrait.size = Vector2(236, 462)
+	hud_portrait.position = Vector2(6, 6)
+	hud_portrait.size = Vector2(272, 462)
 	hud_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hud_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -1213,10 +1213,10 @@ func _update_hud() -> void:
 	var is_ol_port: bool = (String(ch["id"]) == "ol")
 	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
 	if is_ol_port:
-		hud_portrait_bg.position = Vector2(12, 232)
-		hud_portrait_bg.size = Vector2(252, 474)
-		hud_portrait.position = Vector2(8, 6)
-		hud_portrait.size = Vector2(236, 462)
+		hud_portrait_bg.position = Vector2(12, 238)
+		hud_portrait_bg.size = Vector2(284, 468)
+		hud_portrait.position = Vector2(6, 6)
+		hud_portrait.size = Vector2(272, 462)
 	else:
 		hud_portrait_bg.position = Vector2(12, 412)
 		hud_portrait_bg.size = Vector2(152, 152)

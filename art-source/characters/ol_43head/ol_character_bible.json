@@ -1,0 +1,28 @@
+{
+  "character_id": "ol_43head",
+  "display_name": "OL 大姊姊",
+  "base_checkpoint": "waiIllustriousSDXL_v170.safetensors",
+  "style_tags": "(ciloranko:0.35), (ningen mame:0.35), (rich painterly anime illustration:1.2), expressive delicate ink lineart, warm handcrafted brushwork, soft atmospheric matte shading",
+  "authoritative_references": {
+    "face_and_identity_master": "C:/Users/a6080/.gemini/antigravity/brain/250010c8-9fef-4548-acf8-cee2d23279cf/ol_L1_MASTER_FIXED.png",
+    "coat_d2_3view_front": "C:/Users/a6080/.gemini/antigravity/brain/250010c8-9fef-4548-acf8-cee2d23279cf/ol_D2_Front_seamless.jpg",
+    "coat_d2_p1_full_standing": "C:/Users/a6080/.gemini/antigravity/brain/250010c8-9fef-4548-acf8-cee2d23279cf/ol_p1_l1_coat_open_d2_white_coat_1796857325543.jpg"
+  },
+  "face_lock_prompt": {
+    "positive": "(ciloranko:0.35), (ningen mame:0.35), (rich painterly anime illustration:1.2), expressive delicate ink lineart, warm handcrafted brushwork, soft atmospheric matte shading, masterpiece, best quality, very aesthetic, absurdres, 1girl, solo, human, face closeup, mature female, office lady, warm matte skin, no makeup, bare face, chin slightly down, (looking up at viewer:1.2), eye contact, (gentle arched almond eyes:1.25), (half-closed eyes:1.05), horizontal almond eyes, (purple eyes:1.4), clear pupils, subtle double eyelid, clean delicate thin eyelashes, (thin eyebrows:1.25), (worried eyebrows:1.35), furrowed thin eyebrows, (embarrassed:1.35), (shy:1.2), (ashamed:1.25), awkward, repressed embarrassment, (forced smile:1.35), (nervous smile:1.3), (clenched teeth:1.15), embarrassed awkward grin, (heavy blush:1.35), wide pink blush across cheeks under eyes, tiny sweat drop on cheek",
+    "negative": "worst quality, low quality, lowres, bad anatomy, blurry, blurry eyes, messy eyes, deformed eyes, (forehead mark:1.55), (forehead jewel:1.55), (bindi:1.55), (glasses:1.5), (closed eyes:1.5), (squinting:1.45), (round eyes:1.35), (wide-eyed:1.35), (big moe eyes:1.4), (eyeshadow:1.55), (makeup:1.45), (lipstick:1.3), (thick eyebrows:1.45), (gentle happy smile:1.45), (cheerful smile:1.45), (cold expression:1.35), (oily skin:1.4), (shiny skin:1.4), (glossy:1.35), text, watermark, sketch"
+  },
+  "outfit_d2_locked": {
+    "hair": "very long hip-length sleek dark purple-black hime-cut hair, sharp cheek-framing hime sidelocks, vibrant purple inner hair layer, wispy parted bangs, zero hair ornaments",
+    "neck": "black choker with small purple diamond gem",
+    "inner_top": "crisp smooth fitted white cotton OL collared blouse, lavender-purple necktie, black double-buckled high waist corset",
+    "coat": "spotless cold-mist white oversized layered open trench coat, clean plain white lapels, puffed white sleeves with solid matte black upper-arm bands, purple-trimmed white cuffs with small black tab, white 3D cargo hip pockets with black button and short hanging strap, smooth lavender-purple inner coat lining with dark charcoal hem trim, NO coat waist belt",
+    "skirt": "matte deep purple asymmetrical side-laced high-waist miniskirt (NOT black latex)",
+    "legs": "matte sheer dark-brown/black pantyhose with subtle small tear on inner thigh peeking just below skirt hem, NO garter straps, matte purple ankle-strap stiletto heels"
+  },
+  "recommended_permanent_locks": {
+    "option_1_immediate": "Direct face-anchor graft from ol_L1_MASTER_FIXED.png + 2nd-pass waiIllustriousSDXL_v170 FACE_POS/FACE_NEG low-denoise (0.20-0.26) harmonization",
+    "option_2_ipadapter": "Install ComfyUI_IPAdapter_plus + CLIP-Vision ViT-H/G + IP-Adapter Plus Face SDXL to inject ol_L1_MASTER_FIXED.png directly into every local generation",
+    "option_3_character_lora": "Train a dedicated 15-20 image SDXL Character LoRA for OL on local 12GB GPU (kohya_ss / OneTrainer) using ol_L1_MASTER_FIXED + D2 3-view + approved angles for 95%+ cross-angle consistency"
+  }
+}
