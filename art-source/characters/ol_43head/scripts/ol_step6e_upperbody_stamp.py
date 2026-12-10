@@ -75,17 +75,33 @@ def auto_align(ids, fr0, p0):
                 if best is None or d<best[0]: best=(d,k,oy,ox)
     return best
 _fr0=sheet[:,0:240].astype(np.float32)
-regions={}
-for _r,_ids in (('head',[H]),('torso',[T])):
-    _b=auto_align(_ids,_fr0,pids[0])
-    print(f'[{SIDE}] {_r}: k={_b[1]:.3f} oy={_b[2]} ox={_b[3]} 誤差={_b[0]:.1f}')
-    regions[_r]=(_b[1],_b[2],_b[3],_ids)
+# Lock Head & Torso to the EXACT same scale k and vertical offset oy -> 0.0px double-chin jump at neck seam!
+_bh=auto_align([H],_fr0,pids[0])
+_kh,_oyh,_oxh=_bh[1],_bh[2],_bh[3]
+# Allow torso at most +-1px horizontal shift (for walk forward lean), NEVER changing k or oy!
+_mask_t=np.isin(pids[0],[T]); _yst,_xst=np.where(_mask_t)
+_nt=int(round(840*_kh)); _smt=np.array(Image.fromarray(M.astype(np.uint8)).resize((_nt,_nt),Image.BOX)).astype(np.float32)
+_best_t=None
+for _ox_try in range(_oxh-1,_oxh+2):
+    _sy,_sx=_yst-_oyh,_xst-_ox_try
+    _ok=(_sy>=0)&(_sy<_nt)&(_sx>=0)&(_sx<_nt)
+    if _ok.mean()<0.95: continue
+    _dt=np.abs(_smt[_sy[_ok],_sx[_ok]]-_fr0[_yst[_ok],_xst[_ok],:3]).mean()
+    if _best_t is None or _dt<_best_t[0]: _best_t=(_dt,_ox_try)
+_oxt=_best_t[1] if _best_t is not None else _oxh
+_err_t=_best_t[0] if _best_t is not None else _bh[0]
+print(f'[{SIDE}] head: k={_kh:.3f} oy={_oyh} ox={_oxh} 誤差={_bh[0]:.1f} | torso(locked k,oy): ox={_oxt} 誤差={_err_t:.1f}')
+regions={'head':(_kh,_oyh,_oxh,[H]), 'torso':(_kh,_oyh,_oxt,[T])}
 method='median'
 patches={r:make_patch(k,oy,ox,method) for r,(k,oy,ox,_) in regions.items()}
-# 身體 patch 只保留裙擺以上：裙擺下方偏暖色（絲襪、絲襪破洞的膚色）一律不貼，交給 3D 原本的腿
+# 身體 patch 只保留裙擺以上：裙擺下方偏暖色（絲襪、膚色）與大腿間較亮的紫色外套內襯一律不貼，交給 3D 原本的腿
 _t=patches['torso']; _yy=np.arange(240)[:,None]
 _r,_g,_b=[_t[...,c].astype(int) for c in range(3)]
-_t[(_yy>=HEM_Y)&(_r>_b)&(_t[...,3]>0),3]=0
+_tlum=(_r*299+_g*587+_b*114)//1000
+_skirt_bot_y=int(round(_oyh + 498.0 * _kh))
+_drop_warm=(_yy>=HEM_Y)&(_r>_b)
+_drop_lining=(_yy>=_skirt_bot_y)&((_tlum>64)|(_b>100))
+_t[(_drop_warm|_drop_lining)&(_t[...,3]>0),3]=0
 # 設計上的破洞：原始序列中 >=50% 影格都是膚色的位置（外擴 1px 容許呼吸位移）
 _sk=[]
 for _i in range(16):
@@ -104,9 +120,12 @@ for i in range(16):
     for r,(k,oy,ox,ids) in regions.items():
         mask=np.isin(p,ids)
         if r=='torso' and BOUNCE_GAIN!=1.0 and mask.any():
-            # 只放大「相對於身體整體」的局部變形（胸部彈跳），整體上下起伏不放大
+            # 只放大「相對於身體整體」的局部變形（胸部彈跳），脖子/頸環區 (t_top..t_top+4) 平滑收斂回 1.0 避免拉斷下巴接縫
             base=np.median(fl[mask],0)
-            f2=base+BOUNCE_GAIN*(fl-base)
+            t_top=int(np.where(mask)[0].min())
+            ramp=np.clip((yy - (t_top + 4.0)) / 5.0, 0.0, 1.0)[..., None]
+            gain_map=1.0 + (BOUNCE_GAIN - 1.0) * ramp
+            f2=base+gain_map*(fl-base)
             sy2=np.clip(np.rint(yy+f2[...,0]).astype(int),0,239)
             sx2=np.clip(np.rint(xx+f2[...,1]).astype(int),0,239)
             warped=patches[r][sy2,sx2]
@@ -116,18 +135,24 @@ for i in range(16):
             if r=='torso': warped_t=warped
         ok=mask&(warped[...,3]>0)
         fr[ok,:3]=warped[ok,:3]
-    # 清掉 step3b 在 Torso 長方形底邊畫的假接縫（裙擺以下、橫切過絲襪的那條暗線）
+    # 清掉裙擺下方 3D Torso 殘留的假接縫／橫條／雜點（凡在裙擺 patch 之外且正下方為腿部或內襯者，直接無縫銜接下方色彩；
+    # 若正下方為遠側部件 Leg_Far / Coat_InnerBack，同步套用 6d 同等 FAR_DIM 壓暗，確保 6d 後 0 色階斷層！）
     T_id=regions['torso'][3][0]
     legs=[sp.NAMES.index(n) for n in sp.NAMES if n.startswith('Leg')]
-    for y in range(HEM_Y, 238):
+    under_ids=legs+[sp.NAMES.index(n) for n in sp.NAMES if 'Inner' in n or 'Under' in n]
+    for y in range(HEM_Y, 236):
         for x in range(240):
             if p[y,x]!=T_id: continue
-            below=[yy for yy in (y+1,y+2) if np.isin(p[yy,x],legs)]
-            if not below: continue
-            lum=fr[y,x,:3].astype(int)@np.array([299,587,114])//1000
-            # 只處理暗線（不是裙子本體：上方像素也必須不是裙子顏色區）
-            if lum<60 and not (warped_t[y,x,3]>0):
-                fr[y,x,:3]=fr[below[0],x,:3]
+            if warped_t[y,x,3]>0: continue
+            below=[yy_b for yy_b in range(y+1, min(240, y+6)) if np.isin(p[yy_b,x], under_ids)]
+            if below:
+                b_y = below[0]
+                col_b = fr[b_y, x, :3].astype(np.float32)
+                b_name = sp.NAMES[p[b_y, x]]
+                lum_b = float(col_b[0]*0.299 + col_b[1]*0.587 + col_b[2]*0.114)
+                if lum_b >= 40.0 and ("Far" in b_name or "InnerBack" in b_name or "Coat_Under" in b_name):
+                    col_b = col_b * sp.FAR_DIM + np.array([10.0, 6.0, 30.0]) * (1.0 - sp.FAR_DIM)
+                fr[y, x, :3] = np.clip(col_b, 0, 255).astype(np.uint8)
     # 清掉裙擺接縫在部分影格露出的亮點／亮線（3D 裙子與腿的縫隙）
     # 設計上的絲襪破洞＝在一半以上影格都出現的膚色位置 → 保留；只在少數影格閃出來的 → 換成下方絲襪色
     body=[T_id]+legs+[sp.NAMES.index(n) for n in sp.NAMES if 'Inner' in n or 'Under' in n]

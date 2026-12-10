@@ -171,6 +171,17 @@ def pixelize_4x_frame(col_path, pid_path, vname="right", head_cache=None):
     x_front = (int(xs_h.max()) if vname == "right" else int(xs_h.min())) if len(xs_h) > 0 else 0
     if len(ys_h) > 20:
         if head_cache is None:
+            # Strip white/silver AA rim halo along upper-back crown of Head_Side (strictly above eye level!)
+            yy_g, xx_g = np.mgrid[0:NATIVE, 0:NATIVE]
+            rgb_f = out[:, :, :3].astype(np.float32)
+            luma_h = 0.299 * rgb_f[:, :, 0] + 0.587 * rgb_f[:, :, 1] + 0.114 * rgb_f[:, :, 2]
+            chroma_h = rgb_f.max(axis=2) - rgb_f.min(axis=2)
+            # Crown hair zone: top 14 rows of Head_Side (well above eyes/skin!)
+            crown_halo = h_mask & (yy_g < y_crown + 14) & (luma_h > 105) & (chroma_h < 28)
+            valid_dark_hair = h_mask & (yy_g < y_crown + 16) & (luma_h <= 105) & (luma_h > 30)
+            if crown_halo.any() and valid_dark_hair.any():
+                _, idx_h = ndimage.distance_transform_edt(~valid_dark_hair, return_indices=True)
+                out[crown_halo, :3] = out[idx_h[0][crown_halo], idx_h[1][crown_halo], :3]
             y0, y1 = int(ys_h.min()), int(ys_h.max()) + 1
             x0, x1 = int(xs_h.min()), int(xs_h.max()) + 1
             head_cache = (out[y0:y1, x0:x1].copy(), h_mask[y0:y1, x0:x1].copy(), x0 - x_front, y0 - y_crown)
@@ -189,6 +200,21 @@ def pixelize_4x_frame(col_path, pid_path, vname="right", head_cache=None):
                     if 0 <= ty < NATIVE and 0 <= tx < NATIVE:
                         out[ty, tx] = h_patch[py, px]
                         fg[ty, tx] = True
+
+    # Seal tiny enclosed transparent pinholes (<= 6px, e.g. 2px gap inside waving back hair) before outer outline!
+    fg_pre = out[:, :, 3] > 128
+    holes = ndimage.binary_fill_holes(fg_pre) & (~fg_pre)
+    if holes.any():
+        hl_p, hn_p = ndimage.label(holes)
+        tiny_holes = np.zeros_like(holes)
+        for hi in range(1, hn_p + 1):
+            hm = (hl_p == hi)
+            if hm.sum() <= 6:
+                tiny_holes |= hm
+        if tiny_holes.any():
+            _, idx_p = ndimage.distance_transform_edt(~fg_pre, return_indices=True)
+            out[tiny_holes, :3] = out[idx_p[0][tiny_holes], idx_p[1][tiny_holes], :3]
+            out[tiny_holes, 3] = 255
 
     # Crisp 1px 4-connected exterior outline
     fg_final = out[:, :, 3] > 128
