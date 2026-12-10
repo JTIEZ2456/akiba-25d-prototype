@@ -43,7 +43,7 @@ static func create_default_party() -> Array[Dictionary]:
 			"break_excite_delta": +35.0,  # 低血量觸發危機加速充能
 			"virtue_name": "雙刃解放 · 暴走連斬",
 			"portrait_normal": "res://assets/sprites/stand_ol.png",
-			"portrait_broken": "res://assets/sprites/stand_ol.png",
+			"portrait_broken": "res://assets/sprites/stand_ol_broken.png",
 		},
 		{
 			"id": "jk",

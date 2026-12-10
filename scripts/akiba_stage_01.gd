@@ -1050,29 +1050,30 @@ func _build_hud() -> void:
 	popup_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(popup_root)
 
-	# Bottom-Left: Sleek Dark Backing Card framing the full-width F5 Thigh-Up Standing Portrait cleanly!
+	# Bottom-Left: Sleek Dark Backing Card (lower & narrower so the enlarged portrait dramatically breaks OUT above & beyond!)
 	hud_portrait_bg = Panel.new()
-	hud_portrait_bg.position = Vector2(12, 238)
-	hud_portrait_bg.size = Vector2(284, 468)
-	hud_portrait_bg.clip_contents = true
+	hud_portrait_bg.position = Vector2(12, 316)
+	hud_portrait_bg.size = Vector2(264, 390)
+	hud_portrait_bg.z_index = 0
 	hud_portrait_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pbg_st := StyleBoxFlat.new()
-	pbg_st.bg_color = Color(0.06, 0.08, 0.13, 0.86)
+	pbg_st.bg_color = Color(0.06, 0.08, 0.13, 0.84)
 	pbg_st.border_color = Color(0.95, 0.35, 0.65, 0.88)
 	pbg_st.set_border_width_all(2)
 	pbg_st.set_corner_radius_all(8)
 	hud_portrait_bg.add_theme_stylebox_override("panel", pbg_st)
 	hud_layer.add_child(hud_portrait_bg)
 
-	# Full-Width F5 Thigh-Up Standing Portrait padded cleanly inside backing card (0px clipped left/right!)
+	# Enlarged Pop-Out Standing Portrait (sibling on hud_layer at z_index=5 -> pops ABOVE/BEYOND backing frame, stays BEHIND Info UI!)
 	hud_portrait = TextureRect.new()
-	hud_portrait.position = Vector2(6, 6)
-	hud_portrait.size = Vector2(272, 462)
+	hud_portrait.position = Vector2(-24, 148)
+	hud_portrait.size = Vector2(360, 620)
+	hud_portrait.z_index = 5
 	hud_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	hud_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	hud_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud_portrait_bg.add_child(hud_portrait)
+	hud_layer.add_child(hud_portrait)
 
 	# Bottom-Left: Info & Gauge Bar Panel rendered IN FRONT OF the lower standing portrait (higher priority!)
 	hud_bottom_panel = _make_panel(Vector2(12, 568), Vector2(416, 138), Color(0.95, 0.35, 0.65, 0.94))
@@ -1213,14 +1214,14 @@ func _update_hud() -> void:
 	var is_ol_port: bool = (String(ch["id"]) == "ol")
 	hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
 	if is_ol_port:
-		hud_portrait_bg.position = Vector2(12, 238)
-		hud_portrait_bg.size = Vector2(284, 468)
-		hud_portrait.position = Vector2(6, 6)
-		hud_portrait.size = Vector2(272, 462)
+		hud_portrait_bg.position = Vector2(12, 316)
+		hud_portrait_bg.size = Vector2(264, 390)
+		hud_portrait.position = Vector2(-24, 148)
+		hud_portrait.size = Vector2(360, 620)
 	else:
 		hud_portrait_bg.position = Vector2(12, 412)
 		hud_portrait_bg.size = Vector2(152, 152)
-		hud_portrait.position = Vector2(8, 8)
+		hud_portrait.position = Vector2(20, 420)
 		hud_portrait.size = Vector2(136, 136)
 	var pbg_st: StyleBoxFlat = hud_portrait_bg.get_theme_stylebox("panel")
 	if pbg_st != null:
