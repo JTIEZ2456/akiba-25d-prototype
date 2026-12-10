@@ -1,0 +1,352 @@
+{
+  "version": 1,
+  "notes": "角色與怪物動畫檢視編輯器設定檔。未來新增角色或怪物只需在此新增一筆，或在編輯器內按「自動掃描新圖集」/「新增角色/怪物」後儲存。",
+  "entities": [
+    {
+      "id": "ol_43head",
+      "name": "OL 大姊姊 (4.3頭身)",
+      "category": "character",
+      "frame_w": 240,
+      "frame_h": 240,
+      "floor_y": 208,
+      "head_y": 89,
+      "animations": [
+        {
+          "id": "stay",
+          "label": "STAY 待機 (16f)",
+          "fps": 13.33,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 16,
+          "variants": {
+            "armed_right": "res://assets/sprites/ol_43head/ol_stay_armed_right_240px.png",
+            "armed_left": "res://assets/sprites/ol_43head/ol_stay_armed_left_240px.png",
+            "unarmed_right": "res://assets/sprites/ol_43head/ol_stay_unarmed_right_240px.png",
+            "unarmed_left": "res://assets/sprites/ol_43head/ol_stay_unarmed_left_240px.png"
+          }
+        },
+        {
+          "id": "move",
+          "label": "MOVE 走路 (16f)",
+          "fps": 15.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 16,
+          "variants": {
+            "armed_right": "res://assets/sprites/ol_43head/ol_move_armed_right_240px.png",
+            "armed_left": "res://assets/sprites/ol_43head/ol_move_armed_left_240px.png",
+            "unarmed_right": "res://assets/sprites/ol_43head/ol_move_unarmed_right_240px.png",
+            "unarmed_left": "res://assets/sprites/ol_43head/ol_move_unarmed_left_240px.png"
+          }
+        },
+        {
+          "id": "run",
+          "label": "RUN 疾跑 (16f)",
+          "fps": 20.83,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 16,
+          "variants": {
+            "armed_right": "res://assets/sprites/ol_43head/ol_run_armed_right_240px.png",
+            "armed_left": "res://assets/sprites/ol_43head/ol_run_armed_left_240px.png",
+            "unarmed_right": "res://assets/sprites/ol_43head/ol_run_unarmed_right_240px.png",
+            "unarmed_left": "res://assets/sprites/ol_43head/ol_run_unarmed_left_240px.png"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fina_3head",
+      "name": "Fina 巨斧兔女 (3頭身)",
+      "category": "character",
+      "frame_w": 200,
+      "frame_h": 200,
+      "floor_y": 156,
+      "head_y": 64,
+      "animations": [
+        {
+          "id": "stay",
+          "label": "STAY 待機 (4f)",
+          "fps": 5.8,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 4,
+          "variants": {
+            "armed_right": "res://assets/sprites/fina/armed_stay_right_200px.png",
+            "armed_left": "res://assets/sprites/fina/armed_stay_left_200px.png"
+          }
+        },
+        {
+          "id": "move",
+          "label": "MOVE 走路 (8f)",
+          "fps": 9.5,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 8,
+          "variants": {
+            "armed_right": "res://assets/sprites/fina/armed_move_right_200px.png",
+            "armed_left": "res://assets/sprites/fina/armed_move_left_200px.png"
+          }
+        },
+        {
+          "id": "run",
+          "label": "RUN 疾跑 (10f)",
+          "fps": 16.7,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 10,
+          "variants": {
+            "armed_right": "res://assets/sprites/fina/armed_run_right_200px.png",
+            "armed_left": "res://assets/sprites/fina/armed_run_left_200px.png"
+          }
+        },
+        {
+          "id": "atk_combo",
+          "label": "ATK 三連斬 (18f)",
+          "fps": 11.5,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 18,
+          "variants": {
+            "armed_right": "res://assets/sprites/fina/atk_combo_right_200px.png",
+            "armed_left": "res://assets/sprites/fina/atk_combo_left_200px.png"
+          }
+        }
+      ]
+    },
+    {
+      "id": "char_gloom_placeholder",
+      "name": "陰沉妹 (佔位精靈)",
+      "category": "character",
+      "frame_w": 64,
+      "frame_h": 64,
+      "floor_y": 60,
+      "head_y": 10,
+      "animations": [
+        {
+          "id": "all_normal",
+          "label": "全部動作·正常 (10f)",
+          "fps": 8.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 10,
+          "variants": {
+            "default": "res://assets/sprites/char_gloom.png"
+          }
+        },
+        {
+          "id": "all_broken",
+          "label": "全部動作·破損 (10f)",
+          "fps": 8.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 10,
+          "variants": {
+            "default": "res://assets/sprites/char_gloom_broken.png"
+          }
+        }
+      ]
+    },
+    {
+      "id": "char_jk_placeholder",
+      "name": "JK 妹 (佔位精靈)",
+      "category": "character",
+      "frame_w": 64,
+      "frame_h": 64,
+      "floor_y": 60,
+      "head_y": 10,
+      "animations": [
+        {
+          "id": "all_normal",
+          "label": "全部動作·正常 (10f)",
+          "fps": 8.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 10,
+          "variants": {
+            "default": "res://assets/sprites/char_jk.png"
+          }
+        },
+        {
+          "id": "all_broken",
+          "label": "全部動作·破損 (10f)",
+          "fps": 8.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 10,
+          "variants": {
+            "default": "res://assets/sprites/char_jk_broken.png"
+          }
+        }
+      ]
+    },
+    {
+      "id": "enemy_bruiser",
+      "name": "街頭鐵棒兵 (Bruiser)",
+      "category": "monster",
+      "frame_w": 64,
+      "frame_h": 64,
+      "floor_y": 60,
+      "head_y": 10,
+      "animations": [
+        {
+          "id": "stay",
+          "label": "STAY 待機 (2f)",
+          "fps": 3.5,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 2,
+          "variants": { "default": "res://assets/sprites/enemy_bruiser.png" }
+        },
+        {
+          "id": "move",
+          "label": "MOVE 移動 (2f)",
+          "fps": 6.5,
+          "loop": true,
+          "start_frame": 2,
+          "frame_count": 2,
+          "variants": { "default": "res://assets/sprites/enemy_bruiser.png" }
+        },
+        {
+          "id": "atk",
+          "label": "ATK 攻擊 (1f)",
+          "fps": 4.0,
+          "loop": true,
+          "start_frame": 4,
+          "frame_count": 1,
+          "variants": { "default": "res://assets/sprites/enemy_bruiser.png" }
+        },
+        {
+          "id": "hurt",
+          "label": "HURT 受擊 (1f)",
+          "fps": 4.0,
+          "loop": true,
+          "start_frame": 5,
+          "frame_count": 1,
+          "variants": { "default": "res://assets/sprites/enemy_bruiser.png" }
+        },
+        {
+          "id": "all",
+          "label": "ALL 全部影格 (6f)",
+          "fps": 6.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 6,
+          "variants": { "default": "res://assets/sprites/enemy_bruiser.png" }
+        }
+      ]
+    },
+    {
+      "id": "enemy_camera",
+      "name": "偷拍機怪 (Camera)",
+      "category": "monster",
+      "frame_w": 64,
+      "frame_h": 64,
+      "floor_y": 60,
+      "head_y": 10,
+      "animations": [
+        {
+          "id": "stay",
+          "label": "STAY 待機 (2f)",
+          "fps": 3.5,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 2,
+          "variants": { "default": "res://assets/sprites/enemy_camera.png" }
+        },
+        {
+          "id": "move",
+          "label": "MOVE 移動 (2f)",
+          "fps": 6.5,
+          "loop": true,
+          "start_frame": 2,
+          "frame_count": 2,
+          "variants": { "default": "res://assets/sprites/enemy_camera.png" }
+        },
+        {
+          "id": "atk",
+          "label": "ATK 閃光攻擊 (1f)",
+          "fps": 4.0,
+          "loop": true,
+          "start_frame": 4,
+          "frame_count": 1,
+          "variants": { "default": "res://assets/sprites/enemy_camera.png" }
+        },
+        {
+          "id": "hurt",
+          "label": "HURT 受擊 (1f)",
+          "fps": 4.0,
+          "loop": true,
+          "start_frame": 5,
+          "frame_count": 1,
+          "variants": { "default": "res://assets/sprites/enemy_camera.png" }
+        },
+        {
+          "id": "all",
+          "label": "ALL 全部影格 (6f)",
+          "fps": 6.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 6,
+          "variants": { "default": "res://assets/sprites/enemy_camera.png" }
+        }
+      ]
+    },
+    {
+      "id": "enemy_trapper",
+      "name": "陷阱怪 (Trapper)",
+      "category": "monster",
+      "frame_w": 64,
+      "frame_h": 64,
+      "floor_y": 60,
+      "head_y": 10,
+      "animations": [
+        {
+          "id": "stay",
+          "label": "STAY 待機 (2f)",
+          "fps": 3.5,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 2,
+          "variants": { "default": "res://assets/sprites/enemy_trapper.png" }
+        },
+        {
+          "id": "move",
+          "label": "MOVE 移動 (2f)",
+          "fps": 6.5,
+          "loop": true,
+          "start_frame": 2,
+          "frame_count": 2,
+          "variants": { "default": "res://assets/sprites/enemy_trapper.png" }
+        },
+        {
+          "id": "atk",
+          "label": "ATK 攻擊 (1f)",
+          "fps": 4.0,
+          "loop": true,
+          "start_frame": 4,
+          "frame_count": 1,
+          "variants": { "default": "res://assets/sprites/enemy_trapper.png" }
+        },
+        {
+          "id": "hurt",
+          "label": "HURT 受擊 (1f)",
+          "fps": 4.0,
+          "loop": true,
+          "start_frame": 5,
+          "frame_count": 1,
+          "variants": { "default": "res://assets/sprites/enemy_trapper.png" }
+        },
+        {
+          "id": "all",
+          "label": "ALL 全部影格 (6f)",
+          "fps": 6.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 6,
+          "variants": { "default": "res://assets/sprites/enemy_trapper.png" }
+        }
+      ]
+    }
+  ]
+}

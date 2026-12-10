@@ -20,6 +20,8 @@ const BG_DIR   := "res://assets/bg/"
 const TEX_DIR  := "res://assets/textures_3d/"
 const OL_SPINE_JSON  := "res://assets/spine/ol/OL.json"
 const OL_SPINE_ATLAS := "res://assets/spine/ol/OL.atlas"
+const ANIM_VIEWER_SCENE := "res://scenes/anim_viewer.tscn"
+const DOUBLE_TAP_WINDOW := 0.28
 
 const FINA_FRAME_PX := 200
 const FINA_FOOT_OFFSET_PX := 56.0
@@ -79,6 +81,10 @@ var cur_frame: int = 0
 var ol_armed: bool = true
 var player_vy: float = 0.0
 var player_on_ground: bool = true
+var is_dash_running: bool = false
+var dash_run_dir: int = 0
+var last_tap_dir: String = ""
+var last_tap_time: float = -10.0
 
 # 3-Character Party, Switch Assist, Excitement & Fever Buff
 var party: Array[Dictionary] = []
@@ -150,7 +156,7 @@ func _ready() -> void:
 	_spawn_stage_enemies()
 	_build_hud()
 	_update_hud()
-	print("[Akiba25D] Prototype Ready! 2.5D/3D Hybrid Street + OL 4.3-Head 16f (STAY v15 / RUN v21) + 3-Char Tag Switch.")
+	print("[Akiba25D] Prototype Ready! 2.5D/3D Hybrid Street + OL 4.3-Head 16f (STAY v19 / MOVE v9 / RUN v23) + Double-Tap RUN + AnimViewer.")
 
 
 func _load_all_assets() -> void:
@@ -546,12 +552,34 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		_set_esc_menu_open(not esc_menu_open)
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
+		_open_anim_viewer()
+		return
 	if esc_menu_open:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_trigger_attack()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		# Double-tap movement key -> enter RUN state until movement stops or reverses!
+		var tap_dir: String = ""
+		match event.keycode:
+			KEY_D, KEY_RIGHT: tap_dir = "right"
+			KEY_A, KEY_LEFT:  tap_dir = "left"
+			KEY_W, KEY_UP:    tap_dir = "up"
+			KEY_S, KEY_DOWN:  tap_dir = "down"
+		if tap_dir != "":
+			var now_s: float = Time.get_ticks_msec() * 0.001
+			if tap_dir == last_tap_dir and (now_s - last_tap_time) <= DOUBLE_TAP_WINDOW:
+				is_dash_running = true
+				dash_run_dir = 1 if tap_dir == "right" else (-1 if tap_dir == "left" else 0)
+				last_tap_dir = ""
+				if player_on_ground and player_body != null:
+					_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.18, 0.85, 0.20, Color(0.75, 0.90, 1.0))
+			else:
+				last_tap_dir = tap_dir
+				last_tap_time = now_s
+			return
 		match event.keycode:
 			KEY_J:
 				_trigger_attack()
@@ -603,6 +631,9 @@ func _reset_stage() -> void:
 	active_idx = 0
 	fever_timer = 0.0
 	atk_active = false
+	is_dash_running = false
+	dash_run_dir = 0
+	last_tap_dir = ""
 	player_body.position = Vector3(-4.0, 0.0, 0.2)
 	player_vy = 0.0
 	player_on_ground = true
@@ -633,10 +664,23 @@ func _toggle_broken_clothes() -> void:
 
 func _set_esc_menu_open(open_state: bool) -> void:
 	esc_menu_open = open_state
+	if esc_menu_open:
+		is_dash_running = false
+		dash_run_dir = 0
+		last_tap_dir = ""
 	if hud_esc_overlay != null:
 		hud_esc_overlay.visible = esc_menu_open
 	if esc_menu_open:
 		_sync_esc_menu_controls()
+
+
+func _open_anim_viewer() -> void:
+	is_dash_running = false
+	dash_run_dir = 0
+	if ResourceLoader.exists(ANIM_VIEWER_SCENE):
+		get_tree().change_scene_to_file(ANIM_VIEWER_SCENE)
+	else:
+		_spawn_popup(player_body.position + Vector3(0.0, 2.2, 0.0), "找不到動畫編輯器場景!", Color(1.0, 0.4, 0.4))
 
 
 func _set_esc_tab(tab_idx: int) -> void:
@@ -844,7 +888,14 @@ func _update_player(delta: float) -> void:
 				cur_frame = nf
 	else:
 		var moving := (absf(dir_x) > 0.05 or absf(dir_z) > 0.05)
-		var running := moving and Input.is_key_pressed(KEY_SHIFT)
+		if not moving:
+			is_dash_running = false
+			dash_run_dir = 0
+		elif is_dash_running:
+			if (dash_run_dir == 1 and dir_x < -0.05) or (dash_run_dir == -1 and dir_x > 0.05):
+				is_dash_running = false
+				dash_run_dir = 0
+		var running := moving and (is_dash_running or Input.is_key_pressed(KEY_SHIFT))
 		if dir_x > 0.05: facing = "right"
 		elif dir_x < -0.05: facing = "left"
 
@@ -1449,6 +1500,12 @@ func _build_esc_menu() -> void:
 	reload_btn.pressed.connect(_reload_ol_sheets_action)
 	test_row.add_child(reload_btn)
 
+	var viewer_btn := _make_menu_btn("[F2] 開啟角色／怪物動畫檢視編輯器", Vector2(0, 38))
+	viewer_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_menu_button(viewer_btn, Color(0.18, 0.28, 0.48, 0.96), Color(0.45, 0.85, 1.0, 0.96), Color(0.98, 0.99, 1.0))
+	viewer_btn.pressed.connect(_open_anim_viewer)
+	page_char.add_child(viewer_btn)
+
 	# === TAB 2: 操作說明 ===
 	var page_help := HBoxContainer.new()
 	page_help.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1462,8 +1519,8 @@ func _build_esc_menu() -> void:
 	page_help.add_child(left_col)
 	left_col.add_child(_make_section_label("戰鬥與移動"))
 	for pair in [
-		["WASD / 方向鍵", "2.5D 移動"],
-		["Shift", "疾跑"],
+		["WASD / 方向鍵", "走路（MOVE）"],
+		["連按兩下移動鍵", "疾跑（RUN，按住持續跑）"],
 		["Space", "跳躍"],
 		["J / 滑鼠左鍵", "攻擊（三連斬）"],
 		["Q / E", "切換角色（援護進場）"],
@@ -1477,8 +1534,8 @@ func _build_esc_menu() -> void:
 	right_col.add_child(_make_section_label("系統與除錯快捷鍵"))
 	for pair2 in [
 		["ESC", "開啟 / 關閉系統選單"],
-		["P / ESC 選單", "破衣模式切換"],
-		["V", "OL 持武 / 徒手切換"],
+		["F2", "角色／怪物動畫編輯器"],
+		["P / V", "破衣切換 / OL 持武切換"],
 		["1 ～ 5 / 6", "背景圖層 / 鏡頭切換"],
 		["- / =", "調整角色顯示比例"],
 		["T / B / R", "測試受擊 / 重載圖 / 重置"],
@@ -1494,13 +1551,18 @@ func _build_esc_menu() -> void:
 	footer.add_theme_constant_override("separation", 10)
 	root_vb.add_child(footer)
 
-	var reset_btn := _make_menu_btn("[R] 重置關卡", Vector2(130, 36))
+	var reset_btn := _make_menu_btn("[R] 重置關卡", Vector2(126, 36))
 	reset_btn.pressed.connect(func() -> void:
 		_reset_stage()
 		_set_esc_menu_open(false)
 		_update_hud()
 	)
 	footer.add_child(reset_btn)
+
+	var footer_viewer_btn := _make_menu_btn("[F2] 動畫編輯器", Vector2(138, 36))
+	_style_menu_button(footer_viewer_btn, Color(0.18, 0.28, 0.48, 0.96), Color(0.45, 0.85, 1.0, 0.96), Color(0.98, 0.99, 1.0))
+	footer_viewer_btn.pressed.connect(_open_anim_viewer)
+	footer.add_child(footer_viewer_btn)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
