@@ -38,6 +38,7 @@ OL_43Head_<序列>_240px_stamp.png（STAY）／ *_structure.png（RUN）
 | 序列類型 | Step A | Step B |
 |---|---|---|
 | STAY（正面、小幅呼吸） | ✅ 要做 | ✅ 要做 |
+| MOVE 走路（`move_*`） | ✅ 要做，但**只貼腰線以上**（`KEEP_3D_SKIRT`，檔名含 move 自動開啟，見 4.8） | ✅ 要做 |
 | RUN 側跑（`run_es_*`） | ❌ 不做（原畫是正面，側面沒有可貼的原畫） | ✅ 加 `--run` |
 
 腳本位置：`OL\scripts\ol_step6e_upperbody_stamp.py`、`OL\scripts\ol_step6d_structure_pass.py`（兩檔需放在同一資料夾，6e 會載入 6d 的部件表）。
@@ -61,6 +62,18 @@ foreach ($v in "stay_armed_right","stay_armed_left","stay_unarmed_right","stay_u
   python ol_step6d_structure_pass.py --strength 0.6 `
     "$env:TEMP\${v}_stamp_raw.png" `
     "$OL\renders_4x_stay240\$v\partid" `
+    "$OL\sprites_240px\OL_43Head_${v}_240px_stamp.png"
+}
+
+# --- MOVE（Step A 會因檔名含 move 自動只貼腰線以上）---
+foreach ($v in "move_armed_right","move_armed_left","move_unarmed_right","move_unarmed_left") {
+  python ol_step6e_upperbody_stamp.py $OL `
+    "$OL\sprites_240px\OL_43Head_${v}_240px_clean.png" `
+    "$OL\renders_4x_move240\$v\partid" `
+    "$env:TEMP\${v}_stamp_raw.png"
+  python ol_step6d_structure_pass.py --strength 0.6 `
+    "$env:TEMP\${v}_stamp_raw.png" `
+    "$OL\renders_4x_move240\$v\partid" `
     "$OL\sprites_240px\OL_43Head_${v}_240px_stamp.png"
 }
 
@@ -112,6 +125,13 @@ python ol_step6d_structure_pass.py --run --strength 0.6 `
   - 膚色：`R > 140 且 R − B > 30`
   - 低彩度灰藍線：`亮度 > 90 且 B ≥ R − 5 且 |B − R| < 30 且 |G − R| < 30`
   - ⚠️ 必須有低彩度條件，否則紫色內襯（如 114,70,168）會被誤判，導致找不到替換色。
+
+### 4.8 MOVE（大幅度動作）裙子保留 3D 版本：`KEEP_3D_SKIRT`
+- 走路時腿動得快，光流在裙子／腿交界不準，會把原畫的裙子扯成一條條暗色細絲，裙擺變得破碎（2026-12-11 驗收發現）。
+- 做法：身體 patch 只保留原畫**腰線以上**（`WAIST_ROW = 418`，原畫中馬甲與裙子的交界；換算到 240 畫布約 y=142～145），裙子完全使用 3D 版本。裙子是大面積單色，不需要原畫細節，3D 版的形狀反而正確跟著步伐擺動。
+- 同時跳過 4.6 的「假接縫清除」迴圈，否則會把 3D 裙擺下緣 5px 吃掉。
+- 開關：檔名含 `move` 時自動開啟；環境變數 `KEEP_3D_SKIRT=1/0` 可強制開／關。STAY 預設關閉，產出與修改前逐像素相同（已驗證）。
+- 之後若新增其他大動作序列（例如攻擊）要套 Step A，也應開啟此選項。
 
 ---
 
@@ -194,6 +214,7 @@ python ol_step6d_structure_pass.py --run --strength 0.6 `
 
 | 檔案 | 位置 |
 |---|---|
+| MOVE 最終序列圖 | `OL\sprites_240px\OL_43Head_move_<armed/unarmed>_<right/left>_240px_stamp.png` |
 | STAY 最終序列圖 | `OL\sprites_240px\OL_43Head_stay_<armed/unarmed>_<right/left>_240px_stamp.png` |
 | RUN 結構處理試作 | `OL\sprites_240px\OL_43Head_run_es_armed_right_240px_structure.png` |
 | 腳本 | `OL\scripts\ol_step6d_structure_pass.py`、`OL\scripts\ol_step6e_upperbody_stamp.py` |

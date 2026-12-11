@@ -22,6 +22,13 @@
 3. **角色 3D→2D 通用管線 Skill**：
    - 完整 4 階段流程與防呆清單同步維護於 `F:\gemini\.agents\skills\qchibi-3d2d-pixel-pipeline\SKILL.md`。
 
+4. **像素完美渲染（2026-12-11 起）**：
+   - 3D 世界畫到 640x360 的 SubViewport，再用 NEAREST 放大 2 倍；HUD 維持全解析度（見 `akiba_stage_01.gd` 的 `_build_world_view()`）。
+   - `WORLD_PX = 0.0120`（角色 `pixel_size`）、`CAMERA_FOV = 26.26`、`CAMERA_ORTHO_SIZE = 4.32` 三者綁定：中間走道（Z=0.2）上 1 圖像素 = 1 低解析度像素。**任何一個改動都會讓像素粗細不均**，要改必須三者一起重算。
+   - 前後（Z 軸）移動是遊戲玩法，保留透視相機，不要改成預設正交。
+   - 新角色／敵人的 `pixel_size` 請用 `WORLD_PX` 的整數倍；角色大小在序列圖輸出時調整，不要用非整數 `pixel_size` 縮放。
+   - F3 可切換像素完美渲染開／關做比較。
+
 ## 工具鏈與驗證要求
 
 - **Godot 4.7.2 驗證（每次改動腳本或素材後必跑）**：

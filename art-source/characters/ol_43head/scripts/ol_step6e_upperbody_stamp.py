@@ -17,7 +17,12 @@ import os as _os
 COLDIR = sys.argv[5] if len(sys.argv) > 5 else _os.path.join(_os.path.dirname(_os.path.normpath(PIDDIR)), 'color')
 BOUNCE_GAIN = float(_os.environ.get('BOUNCE_GAIN', '2.0'))   # 胸部彈性放大倍率：1=照 3D 原樣，2=加倍
 FLOW_SMOOTH = 10.0
-HEM_Y = 148      # 裙擺大約位置（240 畫布 y），以下的暖色像素不從原畫取   # 光流平滑（4x 像素），越大變形越整體、越不會撕裂細線
+HEM_Y = 148      # 裙擺大約位置（240 畫布 y），以下的暖色像素不從原畫取
+WAIST_ROW = 418  # 原畫 master_*_840 的腰線（馬甲與裙子交界）列
+# 走路等大幅度動作：光流在裙子／腿交界不準，會把原畫裙子扯成細絲 → 只貼腰線以上，裙子保留 3D 版本
+# 預設：檔名含 move 時自動開啟；可用環境變數 KEEP_3D_SKIRT=0/1 強制指定
+_ks=_os.environ.get('KEEP_3D_SKIRT')
+KEEP_3D_SKIRT=(_ks=='1') if _ks is not None else ('move' in _os.path.basename(SHEET).lower())
 
 
 def gray4(i):
@@ -102,6 +107,10 @@ _skirt_bot_y=int(round(_oyh + 498.0 * _kh))
 _drop_warm=(_yy>=HEM_Y)&(_r>_b)
 _drop_lining=(_yy>=_skirt_bot_y)&((_tlum>64)|(_b>100))
 _t[(_drop_warm|_drop_lining)&(_t[...,3]>0),3]=0
+if KEEP_3D_SKIRT:
+    _waist_y=int(round(_oyh + WAIST_ROW * _kh))
+    _t[(_yy>=_waist_y)&(_t[...,3]>0),3]=0
+    print(f'[KEEP_3D_SKIRT] 身體 patch 只保留 y<{_waist_y}（腰線以上），裙子用 3D')
 # 設計上的破洞：原始序列中 >=50% 影格都是膚色的位置（外擴 1px 容許呼吸位移）
 _sk=[]
 for _i in range(16):
@@ -140,7 +149,7 @@ for i in range(16):
     T_id=regions['torso'][3][0]
     legs=[sp.NAMES.index(n) for n in sp.NAMES if n.startswith('Leg')]
     under_ids=legs+[sp.NAMES.index(n) for n in sp.NAMES if 'Inner' in n or 'Under' in n]
-    for y in range(HEM_Y, 236):
+    for y in (range(HEM_Y, 236) if not KEEP_3D_SKIRT else ()):   # 保留 3D 裙子時不做（否則會吃掉裙擺下緣）
         for x in range(240):
             if p[y,x]!=T_id: continue
             if warped_t[y,x,3]>0: continue
