@@ -23,8 +23,7 @@ const Roster = preload("res://scripts/character_roster.gd")
 
 const FINA_DIR := "res://assets/sprites/fina/"
 const OL_DIR   := "res://assets/sprites/ol_43head/"
-const OL_SPINE_JSON  := "res://assets/spine/ol/OL.json"
-const OL_SPINE_ATLAS := "res://assets/spine/ol/OL.atlas"
+const OL_RIG2D_JSON := "res://assets/rig2d/ol/OL.rig2d.json"  # rig2d 骨骼立繪（E:\claude\rig2d 製作）
 const ANIM_VIEWER_SCENE := "res://scenes/anim_viewer.tscn"
 const DOUBLE_TAP_WINDOW := 0.28
 
@@ -155,6 +154,15 @@ func _load_all_assets() -> void:
 	_reload_ol_sheets()
 
 
+# Snappy action-game timing: Windup 0..7 = 0.175s total (instant crouch -> explosive upward rip!),
+# Hit 1 Rising Uppercut (8..11) = 0.165s, Hit 2 Fan Ground Cleave (12..14) = 0.20s, Hit 3 Thrust (15..18) = 0.34s
+const OL_ATK1_DURS: Array[float] = [
+	0.024, 0.022, 0.022, 0.024, 0.022, 0.020, 0.018, 0.024,
+	0.036, 0.036, 0.048, 0.048,
+	0.036, 0.110, 0.052,
+	0.042, 0.115, 0.055, 0.125,
+]
+
 func _reload_ol_sheets() -> void:
 	for ok in [
 		"stay_armed_right", "stay_armed_left",
@@ -163,6 +171,7 @@ func _reload_ol_sheets() -> void:
 		"move_unarmed_right", "move_unarmed_left",
 		"run_armed_right", "run_armed_left",
 		"run_unarmed_right", "run_unarmed_left",
+		"atk1_armed_right", "atk1_armed_left",
 	]:
 		ol_sheets[ok] = StageWorld.load_tex(OL_DIR + "ol_" + ok + "_240px.png")
 
@@ -366,8 +375,8 @@ func _reset_stage() -> void:
 	player_on_ground = true
 	enemy_mgr.clear_projectiles()
 	enemy_mgr.spawn_stage_enemies()
-	if hud.hud_portrait_spine != null and hud.hud_portrait_spine.has_animation("idle"):
-		hud.hud_portrait_spine.set_animation("idle", true, 0.0)
+	if hud.hud_portrait_rig != null and hud.hud_portrait_rig.has_animation("idle"):
+		hud.hud_portrait_rig.set_animation("idle", true, 0.0)
 	_sync_active_visuals()
 	_spawn_popup(player_body.position + Vector3(0.0, 2.2, 0.0), "關卡重置!", Color(0.55, 0.96, 1.0))
 
@@ -376,8 +385,8 @@ func _toggle_broken_clothes() -> void:
 	broken_clothes_enabled = not broken_clothes_enabled
 	for ch in party:
 		ch["broken"] = broken_clothes_enabled
-	if not broken_clothes_enabled and hud.hud_portrait_spine != null and hud.hud_portrait_spine.has_animation("idle"):
-		hud.hud_portrait_spine.set_animation("idle", true, 0.08)
+	if not broken_clothes_enabled and hud.hud_portrait_rig != null and hud.hud_portrait_rig.has_animation("idle"):
+		hud.hud_portrait_rig.set_animation("idle", true, 0.08)
 	_sync_active_visuals()
 	_sync_esc_menu_controls()
 	_update_hud()
@@ -566,41 +575,81 @@ func _update_player(delta: float) -> void:
 	if atk_active:
 		anim_state = "atk_combo"
 		var fwd := 1.0 if facing == "right" else -1.0
-		# Active hit frames: f02 (idx 1) Hit 1 | f07 (idx 6) Hit 2 | f14 (idx 13) Hit 3 Heavy Cleave!
-		if cur_frame != last_atk_hit_frame:
-			last_atk_hit_frame = cur_frame
-			if cur_frame == 1:
-				_perform_player_hitbox(22.0, 2.75, 1.15, false)
-			elif cur_frame == 6:
-				_perform_player_hitbox(28.0, 2.65, 1.20, false)
-			elif cur_frame == 13:
-				_perform_player_hitbox(46.0, 3.35, 1.45, true)
-				_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.15, 0.04, player_body.position.z), 0.25, 2.55, 0.34, Color(0.96, 0.14, 0.54))
-				_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.15, 0.05, player_body.position.z), 0.15, 1.75, 0.22, Color(1.0, 0.92, 0.45))
+		var is_ol_atk: bool = (party.size() > active_idx and String(party[active_idx]["id"]) == "ol")
+		if is_ol_atk:
+			# OL 4.3-Head 19f Attack 1 Combo:
+			#   Stage 1 (0..10): Windup -> Rising Uppercut Slash (hit @ idx 9)
+			#   Stage 2 (11..14): +104d Apex -> 102d Fan Ground Cleave (hit @ idx 13)
+			#   Stage 3 (15..18): Over-Top Whip -> Low Forward Thrust Finish (hit @ idx 16)
+			if cur_frame != last_atk_hit_frame:
+				last_atk_hit_frame = cur_frame
+				if cur_frame == 9:
+					_perform_player_hitbox(24.0, 2.85, 1.20, false)
+				elif cur_frame == 13:
+					_perform_player_hitbox(34.0, 3.15, 1.30, false)
+					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.05, 0.04, player_body.position.z), 0.20, 1.85, 0.24, Color(0.68, 0.42, 0.98))
+				elif cur_frame == 16:
+					_perform_player_hitbox(48.0, 3.45, 1.45, true)
+					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.25, 0.04, player_body.position.z), 0.25, 2.55, 0.34, Color(0.96, 0.14, 0.54))
+					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.25, 0.05, player_body.position.z), 0.15, 1.75, 0.22, Color(1.0, 0.92, 0.45))
 
-		# Forward lunge momentum on active step-in frames!
-		if cur_frame in [1, 6, 12]:
-			player_body.position.x = clampf(player_body.position.x + fwd * 3.8 * delta, LANE_MIN_X, LANE_MAX_X)
+			if cur_frame in [8, 12, 15]:
+				player_body.position.x = clampf(player_body.position.x + fwd * 3.6 * delta, LANE_MIN_X, LANE_MAX_X)
 
-		atk_frame_timer += delta * fever_spd
-		var dur: float = COMBO_DURS[cur_frame]
-		if atk_frame_timer >= dur:
-			atk_frame_timer -= dur
-			var nf := cur_frame + 1
-			if cur_frame == 5:
-				if atk_queued:
-					atk_stage = 2; atk_queued = false; cur_frame = 6
-				else:
+			atk_frame_timer += delta * fever_spd
+			var odur: float = OL_ATK1_DURS[mini(cur_frame, OL_ATK1_DURS.size() - 1)]
+			if atk_frame_timer >= odur:
+				atk_frame_timer -= odur
+				var onf := cur_frame + 1
+				if cur_frame == 10:
+					if atk_queued:
+						atk_stage = 2; atk_queued = false; cur_frame = 11
+					else:
+						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
+				elif cur_frame == 14:
+					if atk_queued:
+						atk_stage = 3; atk_queued = false; cur_frame = 15
+					else:
+						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
+				elif onf >= OL_ATK1_DURS.size():
 					atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
-			elif cur_frame == 9:
-				if atk_queued:
-					atk_stage = 3; atk_queued = false; cur_frame = 10
 				else:
+					cur_frame = onf
+		else:
+			# Fina 18f 3-Hit Combo
+			if cur_frame != last_atk_hit_frame:
+				last_atk_hit_frame = cur_frame
+				if cur_frame == 1:
+					_perform_player_hitbox(22.0, 2.75, 1.15, false)
+				elif cur_frame == 6:
+					_perform_player_hitbox(28.0, 2.65, 1.20, false)
+				elif cur_frame == 13:
+					_perform_player_hitbox(46.0, 3.35, 1.45, true)
+					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.15, 0.04, player_body.position.z), 0.25, 2.55, 0.34, Color(0.96, 0.14, 0.54))
+					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.15, 0.05, player_body.position.z), 0.15, 1.75, 0.22, Color(1.0, 0.92, 0.45))
+
+			if cur_frame in [1, 6, 12]:
+				player_body.position.x = clampf(player_body.position.x + fwd * 3.8 * delta, LANE_MIN_X, LANE_MAX_X)
+
+			atk_frame_timer += delta * fever_spd
+			var dur: float = COMBO_DURS[cur_frame]
+			if atk_frame_timer >= dur:
+				atk_frame_timer -= dur
+				var nf := cur_frame + 1
+				if cur_frame == 5:
+					if atk_queued:
+						atk_stage = 2; atk_queued = false; cur_frame = 6
+					else:
+						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
+				elif cur_frame == 9:
+					if atk_queued:
+						atk_stage = 3; atk_queued = false; cur_frame = 10
+					else:
+						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
+				elif nf >= COMBO_DURS.size():
 					atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
-			elif nf >= COMBO_DURS.size():
-				atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
-			else:
-				cur_frame = nf
+				else:
+					cur_frame = nf
 	else:
 		var moving := (absf(dir_x) > 0.05 or absf(dir_z) > 0.05)
 		if not moving:
@@ -651,11 +700,15 @@ func _update_player(delta: float) -> void:
 
 
 func _apply_player_frame() -> void:
-	var use_ol: bool = (party.size() > active_idx and String(party[active_idx]["id"]) == "ol" and not atk_active)
+	var use_ol: bool = (party.size() > active_idx and String(party[active_idx]["id"]) == "ol")
 	if use_ol:
-		var act := "stay" if anim_state == "armed_stay" else ("move" if anim_state == "armed_move" else "run")
-		var arm_tag := "armed" if ol_armed else "unarmed"
-		var okey := "%s_%s_%s" % [act, arm_tag, facing]
+		var okey := ""
+		if atk_active:
+			okey = "atk1_armed_%s" % facing
+		else:
+			var act := "stay" if anim_state == "armed_stay" else ("move" if anim_state == "armed_move" else "run")
+			var arm_tag := "armed" if ol_armed else "unarmed"
+			okey = "%s_%s_%s" % [act, arm_tag, facing]
 		var otex: Texture2D = ol_sheets.get(okey, null)
 		if otex != null:
 			if player_sprite.texture != otex:
@@ -743,11 +796,11 @@ func _damage_player(raw_dmg: float, src_attr: int, src_label: String) -> void:
 	cam_shake = 0.18
 	_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "-%d (%s)" % [int(round(dmg)), src_label], Color(1.0, 0.36, 0.42))
 
-	# Play OL Spine CLICK hit reaction when OL Spine standing portrait is active
+	# OL rig2d 立繪顯示中時，受擊播放 click（含受擊表情換臉）
 	var is_ol_active: bool = (String(ch["id"]) == "ol")
 	var is_broken: bool = bool(ch["broken"])
-	if is_ol_active and not is_broken and hud.hud_portrait_spine != null and hud.hud_portrait_spine.has_animation("click"):
-		hud.hud_portrait_spine.play_oneshot("click", "idle", 0.05, 0.14)
+	if is_ol_active and not is_broken and hud.hud_portrait_rig != null and hud.hud_portrait_rig.has_animation("click"):
+		hud.hud_portrait_rig.play_oneshot("click", "idle", 0.05, 0.14)
 
 	# Favored attribute damage builds Excitement!
 	if src_attr == ch["strong_attr"]:

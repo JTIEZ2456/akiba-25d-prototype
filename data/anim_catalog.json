@@ -52,6 +52,18 @@
             "unarmed_right": "res://assets/sprites/ol_43head/ol_run_unarmed_right_240px.png",
             "unarmed_left": "res://assets/sprites/ol_43head/ol_run_unarmed_left_240px.png"
           }
+        },
+        {
+          "id": "atk1",
+          "label": "ATK1 三段連斬 (19f)",
+          "fps": 24.0,
+          "loop": true,
+          "start_frame": 0,
+          "frame_count": 19,
+          "variants": {
+            "armed_right": "res://assets/sprites/ol_43head/ol_atk1_armed_right_240px.png",
+            "armed_left": "res://assets/sprites/ol_43head/ol_atk1_armed_left_240px.png"
+          }
         }
       ]
     },
