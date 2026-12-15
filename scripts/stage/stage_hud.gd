@@ -1,17 +1,17 @@
 extends CanvasLayer
 class_name StageHud
 
-## 遊戲 HUD：立繪（含 OL Spine）、HP／能量量表、隊伍資訊、超載橫幅、右上選單鈕、浮動傷害文字 — 自 akiba_stage_01.gd 拆出。
+## 遊戲 HUD：立繪（含 OL rig2d 骨骼立繪）、HP／能量量表、隊伍資訊、超載橫幅、右上選單鈕、浮動傷害文字 — 自 akiba_stage_01.gd 拆出。
 ## 本節點本身就是原本的 hud_layer（CanvasLayer）。
 
 const Roster = preload("res://scripts/character_roster.gd")
-const SpinePlayerScript = preload("res://scripts/spine_2d_player.gd")
+const Rig2DPlayerScript = preload("res://scripts/rig2d_player.gd")
 
 var stage: AkibaStage
 
 var hud_portrait_bg: Panel
 var hud_portrait: TextureRect
-var hud_portrait_spine: SpinePlayerScript
+var hud_portrait_rig: Rig2DPlayerScript
 var hud_bottom_panel: PanelContainer
 var hud_menu_btn: Button
 var hud_name_lbl: Label
@@ -57,17 +57,17 @@ func build() -> void:
 	hud_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hud_portrait)
 
-	# Spine 4.2 Animated Standing Portrait for OL (立繪 1: idle loop + click on hit!)
-	hud_portrait_spine = SpinePlayerScript.new()
-	hud_portrait_spine.position = Vector2(-24, 148)
-	hud_portrait_spine.size = Vector2(360, 620)
-	hud_portrait_spine.z_index = 5
-	hud_portrait_spine.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if hud_portrait_spine.load_spine(AkibaStage.OL_SPINE_JSON, AkibaStage.OL_SPINE_ATLAS):
-		hud_portrait_spine.set_animation("idle", true, 0.0)
+	# OL rig2d 骨骼立繪（idle 循環；受擊時播 click 並換成受擊臉）
+	hud_portrait_rig = Rig2DPlayerScript.new()
+	hud_portrait_rig.position = Vector2(-24, 148)
+	hud_portrait_rig.size = Vector2(360, 620)
+	hud_portrait_rig.z_index = 5
+	hud_portrait_rig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if hud_portrait_rig.load_rig(AkibaStage.OL_RIG2D_JSON):
+		hud_portrait_rig.set_animation("idle", true, 0.0)
 	else:
 		push_warning("[Akiba25D] Falling back to static OL standing portrait.")
-	add_child(hud_portrait_spine)
+	add_child(hud_portrait_rig)
 
 	# Bottom-Left: Info & Gauge Bar Panel rendered IN FRONT OF the lower standing portrait (higher priority!)
 	hud_bottom_panel = StageUiKit.make_panel(Vector2(12, 568), Vector2(416, 138), Color(0.95, 0.35, 0.65, 0.94))
@@ -180,11 +180,11 @@ func update_hud() -> void:
 	var ch := stage.party[stage.active_idx]
 	var is_ol_port: bool = (String(ch["id"]) == "ol")
 	var is_broken: bool = bool(ch["broken"])
-	var use_ol_spine: bool = (is_ol_port and not is_broken and hud_portrait_spine != null and hud_portrait_spine.has_animation("idle"))
-	if hud_portrait_spine != null:
-		hud_portrait_spine.visible = use_ol_spine
-	hud_portrait.visible = not use_ol_spine
-	if not use_ol_spine:
+	var use_ol_rig: bool = (is_ol_port and not is_broken and hud_portrait_rig != null and hud_portrait_rig.has_animation("idle"))
+	if hud_portrait_rig != null:
+		hud_portrait_rig.visible = use_ol_rig
+	hud_portrait.visible = not use_ol_rig
+	if not use_ol_rig:
 		var pkey: String = String(ch["id"]) + ("_broken" if is_broken else "_normal")
 		hud_portrait.texture = stage.portrait_tex.get(pkey, null)
 		hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
@@ -193,9 +193,9 @@ func update_hud() -> void:
 		hud_portrait_bg.size = Vector2(264, 390)
 		hud_portrait.position = Vector2(-24, 148)
 		hud_portrait.size = Vector2(360, 620)
-		if hud_portrait_spine != null:
-			hud_portrait_spine.position = Vector2(-24, 148)
-			hud_portrait_spine.size = Vector2(360, 620)
+		if hud_portrait_rig != null:
+			hud_portrait_rig.position = Vector2(-24, 148)
+			hud_portrait_rig.size = Vector2(360, 620)
 	else:
 		hud_portrait_bg.position = Vector2(12, 412)
 		hud_portrait_bg.size = Vector2(152, 152)
