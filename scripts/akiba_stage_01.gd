@@ -80,7 +80,8 @@ var world_view: SubViewportContainer
 var world_viewport: SubViewport
 var cam_is_ortho: bool = false
 var cam_x: float = 0.0
-var cam_shake: float = 0.0
+var cam_trauma: float = 0.0
+var cam_kick_x: float = 0.0
 var hitstop_timer: float = 0.0
 
 # Playable Hero (CharacterBody3D + Sprite3D)
@@ -99,6 +100,29 @@ var is_dash_running: bool = false
 var dash_run_dir: int = 0
 var last_tap_dir: String = ""
 var last_tap_time: float = -10.0
+const COMBO_WINDOW := 2.65
+const COMBO_ASSIST_WINDOW := 3.20
+const HURT_MOVE_CANCEL_MIN_T := 0.05  # Brief 50ms flash before held movement cancels hurt; new key/action cancels immediately
+
+var invuln_timer: float = 0.0
+var jump_buffer_timer: float = 0.0
+var atk_buffer_timer: float = 0.0
+var hurt_elapsed: float = 0.0
+var reversal_window_timer: float = 0.0
+var stage_cleared: bool = false
+var _hud_dirty: bool = true
+var _fever_hud_tick: float = 0.0
+var _esc_info_tick: float = 0.0
+
+# Fighting-Game Style Combo System
+var combo_count: int = 0
+var combo_max: int = 0
+var combo_total_dmg: float = 0.0
+var combo_timer: float = 0.0
+var combo_max_timer: float = COMBO_WINDOW
+var combo_rank_idx: int = -1
+var combo_last_callout: String = ""
+var combo_broken_flash: bool = false
 
 # 3-Character Party, Switch Assist, Excitement & Fever Buff
 var party: Array[Dictionary] = []
@@ -108,21 +132,27 @@ var fever_timer: float = 0.0
 var broken_clothes_enabled: bool = false
 var esc_menu_open: bool = false
 
-# 3-Hit Combo State
+# 3-Hit Combo & Hurt-Guard State
 var atk_active: bool = false
+var atk_style: String = "atk1"
 var atk_stage: int = 0
 var atk_queued: bool = false
 var atk_frame_timer: float = 0.0
 var last_atk_hit_frame: int = -1
+var hurt_active: bool = false
+var hurt_frame_timer: float = 0.0
+var hurt_knockback_dir: float = -1.0
 
-# Stage Modules (enemies & projectiles / 3D VFX / HUD & popups / ESC menu)
+# Stage Modules (enemies & projectiles / 3D VFX / SFX / HUD & popups / ESC menu)
 var enemy_mgr: StageEnemies
 var vfx: StageVfx
+var sfx: StageSfx
 var hud: StageHud
 var esc_menu: StageEscMenu
 
 
 func _ready() -> void:
+	_ensure_input_actions()
 	party = Roster.create_default_party()
 	_load_all_assets()
 	_build_world_view()
@@ -137,9 +167,63 @@ func _ready() -> void:
 	vfx = StageVfx.new()
 	vfx.name = "StageVfx"
 	add_child(vfx)
+	sfx = StageSfx.new()
+	sfx.name = "StageSfx"
+	add_child(sfx)
 	_build_hud()
+	_hud_dirty = true
 	_update_hud()
-	print("[Akiba25D] Prototype Ready! 2.5D/3D Hybrid Street + OL 4.3-Head 16f (STAY v19 / MOVE v9 / RUN v23) + Double-Tap RUN + AnimViewer.")
+	print("[Akiba25D] Prototype Ready! 2.5D/3D Hybrid Street + InputMap + Fixed Physics + Telegraph/i-frames + SFX.")
+
+
+func _ensure_input_actions() -> void:
+	_bind_action("move_left", [KEY_A, KEY_LEFT], [JOY_BUTTON_DPAD_LEFT], JOY_AXIS_LEFT_X, -1.0)
+	_bind_action("move_right", [KEY_D, KEY_RIGHT], [JOY_BUTTON_DPAD_RIGHT], JOY_AXIS_LEFT_X, 1.0)
+	_bind_action("move_up", [KEY_W, KEY_UP], [JOY_BUTTON_DPAD_UP], JOY_AXIS_LEFT_Y, -1.0)
+	_bind_action("move_down", [KEY_S, KEY_DOWN], [JOY_BUTTON_DPAD_DOWN], JOY_AXIS_LEFT_Y, 1.0)
+	_bind_action("run_hold", [KEY_SHIFT], [JOY_BUTTON_LEFT_STICK])
+	_bind_action("jump", [KEY_SPACE], [JOY_BUTTON_A])
+	_bind_action("attack", [KEY_J], [JOY_BUTTON_X], -1, 0.0, [MOUSE_BUTTON_LEFT])
+	_bind_action("attack2", [KEY_K], [JOY_BUTTON_Y], -1, 0.0, [MOUSE_BUTTON_RIGHT])
+	_bind_action("switch_prev", [KEY_Q], [JOY_BUTTON_LEFT_SHOULDER])
+	_bind_action("switch_next", [KEY_E], [JOY_BUTTON_RIGHT_SHOULDER])
+	_bind_action("pause_menu", [KEY_ESCAPE], [JOY_BUTTON_START])
+
+
+func _bind_action(
+	action_name: String, keys: Array, joy_btns: Array = [],
+	joy_axis: int = -1, joy_axis_val: float = 0.0, mouse_btns: Array = []
+) -> void:
+	if InputMap.has_action(action_name):
+		return
+	InputMap.add_action(action_name, 0.22)
+	for kc_var in keys:
+		var ev := InputEventKey.new()
+		ev.keycode = int(kc_var)
+		InputMap.action_add_event(action_name, ev)
+	for jb_var in joy_btns:
+		var jev := InputEventJoypadButton.new()
+		jev.button_index = int(jb_var)
+		InputMap.action_add_event(action_name, jev)
+	if joy_axis >= 0:
+		var jmv := InputEventJoypadMotion.new()
+		jmv.axis = joy_axis
+		jmv.axis_value = joy_axis_val
+		InputMap.action_add_event(action_name, jmv)
+	for mb_var in mouse_btns:
+		var mev := InputEventMouseButton.new()
+		mev.button_index = int(mb_var)
+		InputMap.action_add_event(action_name, mev)
+
+
+func mark_hud_dirty() -> void:
+	_hud_dirty = true
+
+
+func add_cam_trauma(amount: float, kick_x: float = 0.0) -> void:
+	cam_trauma = minf(1.0, cam_trauma + amount)
+	if absf(kick_x) > 0.001:
+		cam_kick_x = clampf(cam_kick_x + kick_x, -0.35, 0.35)
 
 
 func _load_all_assets() -> void:
@@ -162,8 +246,16 @@ const OL_ATK1_DURS: Array[float] = [
 	0.036, 0.110, 0.052,
 	0.042, 0.115, 0.055, 0.125,
 ]
+const OL_ATK2_DURS: Array[float] = [
+	0.045, 0.055, 0.050, 0.085, 0.065, 0.055,
+	0.055, 0.065, 0.095, 0.075, 0.055, 0.060,
+	0.065, 0.095, 0.085, 0.060, 0.055, 0.055,
+]
+const OL_HURT_DURS: Array[float] = [
+	0.055, 0.085, 0.105, 0.105, 0.110, 0.100, 0.085, 0.110,
+]
 
-func _reload_ol_sheets() -> void:
+func _reload_ol_sheets(force_disk: bool = false) -> void:
 	for ok in [
 		"stay_armed_right", "stay_armed_left",
 		"stay_unarmed_right", "stay_unarmed_left",
@@ -172,15 +264,17 @@ func _reload_ol_sheets() -> void:
 		"run_armed_right", "run_armed_left",
 		"run_unarmed_right", "run_unarmed_left",
 		"atk1_armed_right", "atk1_armed_left",
+		"atk2_armed_right", "atk2_armed_left",
+		"hurt_armed_right", "hurt_armed_left",
 	]:
-		ol_sheets[ok] = StageWorld.load_tex(OL_DIR + "ol_" + ok + "_240px.png")
+		ol_sheets[ok] = StageWorld.load_tex(OL_DIR + "ol_" + ok + "_240px.png", force_disk)
 
 	for ek in ["camera", "bruiser", "trapper"]:
-		enemy_sheets[ek] = StageWorld.load_tex("res://assets/sprites/enemy_%s.png" % ek)
+		enemy_sheets[ek] = StageWorld.load_tex("res://assets/sprites/enemy_%s.png" % ek, force_disk)
 
 	for ch in party:
-		portrait_tex[ch["id"] + "_normal"] = StageWorld.load_tex(ch["portrait_normal"])
-		portrait_tex[ch["id"] + "_broken"] = StageWorld.load_tex(ch["portrait_broken"])
+		portrait_tex[ch["id"] + "_normal"] = StageWorld.load_tex(ch["portrait_normal"], force_disk)
+		portrait_tex[ch["id"] + "_broken"] = StageWorld.load_tex(ch["portrait_broken"], force_disk)
 
 
 # ==============================================================================
@@ -196,8 +290,7 @@ func _build_world_view() -> void:
 
 	world_view = SubViewportContainer.new()
 	world_view.name = "WorldView"
-	world_view.position = Vector2.ZERO
-	world_view.size = Vector2(1280, 720)
+	world_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	world_view.stretch = true
 	world_view.stretch_shrink = RENDER_SCALE
 	world_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -250,6 +343,14 @@ func _build_player() -> void:
 	player_body.position = Vector3(-4.0, 0.0, 0.2)
 	add_child(player_body)
 
+	var col_shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.30
+	cap.height = 1.35
+	col_shape.shape = cap
+	col_shape.position = Vector3(0.0, 0.675, 0.0)
+	player_body.add_child(col_shape)
+
 	player_sprite = Sprite3D.new()
 	player_sprite.pixel_size = WORLD_PX  # OL 116px -> ~1.39m (~71% of 1.95m vending machine); locked 1:1 to the low-res pixel grid
 	player_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
@@ -282,7 +383,7 @@ func _build_player() -> void:
 # INPUT & CHARACTER TAG-IN SWITCH WITH ASSIST ENTRY ATTACK (Q / E)
 # ==============================================================================
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+	if event.is_action_pressed("pause_menu"):
 		_set_esc_menu_open(not esc_menu_open)
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
@@ -293,41 +394,58 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if esc_menu_open:
 		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_trigger_attack()
+
+	# Double-tap movement action -> enter RUN state until movement stops or reverses!
+	# Any fresh movement input also cancels hurt animation immediately!
+	var tap_dir: String = ""
+	if event.is_action_pressed("move_right"): tap_dir = "right"
+	elif event.is_action_pressed("move_left"): tap_dir = "left"
+	elif event.is_action_pressed("move_up"): tap_dir = "up"
+	elif event.is_action_pressed("move_down"): tap_dir = "down"
+	if tap_dir != "":
+		if hurt_active:
+			_cancel_hurt(true)
+			if tap_dir == "right": facing = "right"
+			elif tap_dir == "left": facing = "left"
+		var now_s: float = Time.get_ticks_msec() * 0.001
+		if tap_dir == last_tap_dir and (now_s - last_tap_time) <= DOUBLE_TAP_WINDOW:
+			is_dash_running = true
+			dash_run_dir = 1 if tap_dir == "right" else (-1 if tap_dir == "left" else 0)
+			last_tap_dir = ""
+			if player_on_ground and player_body != null:
+				_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.18, 0.85, 0.20, Color(0.75, 0.90, 1.0))
+				if sfx != null:
+					sfx.play("dash", 0.08, -11.0)
+		else:
+			last_tap_dir = tap_dir
+			last_tap_time = now_s
 		return
+
+	if event.is_action_pressed("attack"):
+		_trigger_attack("atk1")
+		mark_hud_dirty()
+		return
+	if event.is_action_pressed("attack2"):
+		_trigger_attack("atk2")
+		mark_hud_dirty()
+		return
+	if event.is_action_pressed("switch_prev"):
+		_switch_character(-1)
+		mark_hud_dirty()
+		return
+	if event.is_action_pressed("switch_next"):
+		_switch_character(+1)
+		mark_hud_dirty()
+		return
+	if event.is_action_pressed("jump"):
+		if hurt_active:
+			_cancel_hurt(true)
+		jump_buffer_timer = 0.12
+		_try_consume_jump_buffer()
+		return
+
 	if event is InputEventKey and event.pressed and not event.echo:
-		# Double-tap movement key -> enter RUN state until movement stops or reverses!
-		var tap_dir: String = ""
 		match event.keycode:
-			KEY_D, KEY_RIGHT: tap_dir = "right"
-			KEY_A, KEY_LEFT:  tap_dir = "left"
-			KEY_W, KEY_UP:    tap_dir = "up"
-			KEY_S, KEY_DOWN:  tap_dir = "down"
-		if tap_dir != "":
-			var now_s: float = Time.get_ticks_msec() * 0.001
-			if tap_dir == last_tap_dir and (now_s - last_tap_time) <= DOUBLE_TAP_WINDOW:
-				is_dash_running = true
-				dash_run_dir = 1 if tap_dir == "right" else (-1 if tap_dir == "left" else 0)
-				last_tap_dir = ""
-				if player_on_ground and player_body != null:
-					_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.18, 0.85, 0.20, Color(0.75, 0.90, 1.0))
-			else:
-				last_tap_dir = tap_dir
-				last_tap_time = now_s
-			return
-		match event.keycode:
-			KEY_J:
-				_trigger_attack()
-			KEY_Q:
-				_switch_character(-1)
-			KEY_E:
-				_switch_character(+1)
-			KEY_SPACE:
-				if player_on_ground and not atk_active:
-					player_vy = JUMP_VEL
-					player_on_ground = false
-					_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.25, 0.95, 0.22, Color(0.95, 0.95, 1.0))
 			KEY_T:
 				_trigger_test_hit()
 			KEY_P:
@@ -336,6 +454,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_ol_armed()
 			KEY_B:
 				_reload_ol_sheets_action()
+			KEY_M:
+				_toggle_sfx()
 			KEY_MINUS:
 				_adjust_player_scale(-0.0005)
 			KEY_EQUAL:
@@ -357,7 +477,94 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_H:
 				if hud != null and hud.hud_menu_btn != null:
 					hud.hud_menu_btn.visible = not hud.hud_menu_btn.visible
-		_update_hud()
+		mark_hud_dirty()
+
+
+func _cancel_hurt(grant_reversal: bool = true) -> void:
+	if not hurt_active:
+		return
+	hurt_active = false
+	hurt_frame_timer = 0.0
+	hurt_elapsed = 0.0
+	anim_state = "armed_stay"
+	cur_frame = 0
+	anim_timer = 0.0
+	if grant_reversal:
+		reversal_window_timer = 0.45
+
+
+func _try_consume_jump_buffer() -> void:
+	if jump_buffer_timer > 0.0 and player_on_ground and not atk_active:
+		if hurt_active:
+			_cancel_hurt(true)
+		jump_buffer_timer = 0.0
+		player_vy = JUMP_VEL
+		player_on_ground = false
+		_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.25, 0.95, 0.22, Color(0.95, 0.95, 1.0))
+		if sfx != null:
+			sfx.play("jump", 0.06, -10.0)
+
+
+static func get_combo_rank(hits: int) -> Dictionary:
+	if hits >= 25:
+		return {"idx": 5, "code": "SSS", "name": "GODLIKE!!!", "mult": 1.50, "col": Color(1.00, 0.90, 0.34)}
+	if hits >= 16:
+		return {"idx": 4, "code": "SS", "name": "SAVAGE!!!", "mult": 1.35, "col": Color(1.00, 0.30, 0.66)}
+	if hits >= 10:
+		return {"idx": 3, "code": "S", "name": "BRUTAL!!", "mult": 1.25, "col": Color(1.00, 0.52, 0.22)}
+	if hits >= 6:
+		return {"idx": 2, "code": "A", "name": "GREAT!!", "mult": 1.15, "col": Color(1.00, 0.86, 0.28)}
+	if hits >= 3:
+		return {"idx": 1, "code": "B", "name": "NICE!", "mult": 1.08, "col": Color(0.32, 0.92, 1.00)}
+	return {"idx": 0, "code": "C", "name": "GOOD", "mult": 1.00, "col": Color(0.76, 0.94, 1.00)}
+
+
+func _register_combo_hits(hits_added: int, dmg_added: float, callout: String, is_assist: bool) -> void:
+	if hits_added <= 0:
+		return
+	var prev_rank: int = combo_rank_idx
+	combo_count += hits_added
+	combo_max = maxi(combo_max, combo_count)
+	combo_total_dmg += dmg_added
+	combo_max_timer = COMBO_ASSIST_WINDOW if is_assist else COMBO_WINDOW
+	combo_timer = combo_max_timer
+	combo_broken_flash = false
+	var rank: Dictionary = get_combo_rank(combo_count)
+	combo_rank_idx = int(rank["idx"])
+	var final_callout: String = callout
+	if final_callout == "" and combo_count == 1:
+		final_callout = "FIRST ATTACK!"
+	combo_last_callout = final_callout
+	if combo_rank_idx > prev_rank and combo_rank_idx >= 1 and sfx != null:
+		sfx.play("rank_up", 0.03, -7.5)
+	if hud != null:
+		hud.on_combo_hit(combo_count, combo_total_dmg, combo_max, rank, final_callout, combo_rank_idx > prev_rank)
+
+
+func _end_combo(broken: bool) -> void:
+	if combo_count <= 0:
+		return
+	var final_hits: int = combo_count
+	var final_dmg: float = combo_total_dmg
+	combo_count = 0
+	combo_total_dmg = 0.0
+	combo_timer = 0.0
+	combo_rank_idx = -1
+	combo_last_callout = ""
+	combo_broken_flash = broken
+	if broken and final_hits >= 2 and sfx != null:
+		sfx.play("combo_break", 0.04, -8.5)
+	if hud != null:
+		hud.on_combo_end(broken, final_hits, final_dmg, combo_max)
+
+
+func _toggle_sfx() -> void:
+	if sfx == null:
+		return
+	sfx.enabled = not sfx.enabled
+	var msg: String = "戰鬥音效：開啟" if sfx.enabled else "戰鬥音效：靜音"
+	_spawn_popup(player_body.position + Vector3(0.0, 2.25, 0.0), msg, Color(0.65, 0.92, 1.0))
+	_sync_esc_menu_controls()
 
 
 func _reset_stage() -> void:
@@ -366,7 +573,21 @@ func _reset_stage() -> void:
 		ch["broken"] = broken_clothes_enabled
 	active_idx = 0
 	fever_timer = 0.0
+	invuln_timer = 0.0
+	jump_buffer_timer = 0.0
+	atk_buffer_timer = 0.0
+	hurt_elapsed = 0.0
+	reversal_window_timer = 0.0
+	stage_cleared = false
+	combo_count = 0
+	combo_max = 0
+	combo_total_dmg = 0.0
+	combo_timer = 0.0
+	combo_rank_idx = -1
+	combo_last_callout = ""
+	combo_broken_flash = false
 	atk_active = false
+	hurt_active = false
 	is_dash_running = false
 	dash_run_dir = 0
 	last_tap_dir = ""
@@ -375,9 +596,14 @@ func _reset_stage() -> void:
 	player_on_ground = true
 	enemy_mgr.clear_projectiles()
 	enemy_mgr.spawn_stage_enemies()
+	if vfx != null:
+		vfx.clear_all()
+	if hud != null:
+		hud.reset_combo_ui()
 	if hud.hud_portrait_rig != null and hud.hud_portrait_rig.has_animation("idle"):
 		hud.hud_portrait_rig.set_animation("idle", true, 0.0)
 	_sync_active_visuals()
+	mark_hud_dirty()
 	_spawn_popup(player_body.position + Vector3(0.0, 2.2, 0.0), "關卡重置!", Color(0.55, 0.96, 1.0))
 
 
@@ -441,7 +667,7 @@ func _toggle_ol_armed() -> void:
 
 
 func _reload_ol_sheets_action() -> void:
-	_reload_ol_sheets()
+	_reload_ol_sheets(true)
 	_spawn_popup(player_body.position + Vector3(0.0, 2.35, 0.0), "已熱重載 OL 序列圖!", Color(0.55, 1.0, 0.58))
 	_apply_player_frame()
 
@@ -467,7 +693,7 @@ func _reset_player_scale() -> void:
 
 func _trigger_test_hit() -> void:
 	var cur_attr: int = int(party[active_idx]["strong_attr"])
-	_damage_player(26.0, cur_attr, "測試傷害")
+	_damage_player(26.0, cur_attr, "測試傷害", true)
 
 
 func _switch_character(step: int) -> void:
@@ -477,24 +703,31 @@ func _switch_character(step: int) -> void:
 	switch_cd = 0.45
 	var ch := party[active_idx]
 	_sync_active_visuals()
+	mark_hud_dirty()
 
 	# TAG-IN ASSIST ENTRY ATTACK! Incoming character surges forward with immediate entry slash!
 	var fwd := 1.0 if facing == "right" else -1.0
 	player_body.position.x = clampf(player_body.position.x + fwd * 0.9, LANE_MIN_X, LANE_MAX_X)
+	if hurt_active:
+		_cancel_hurt(true)
+	invuln_timer = maxf(invuln_timer, 0.30)  # Brief tag-in grace i-frames
 	atk_active = true
 	atk_stage = 1
 	atk_queued = false
 	cur_frame = 1  # Jump straight into active horizontal sweep frame for snappy Assist Entry feel!
 	atk_frame_timer = 0.0
 	last_atk_hit_frame = -1
-	cam_shake = 0.20
+	add_cam_trauma(0.50, fwd * 0.12)
+	if sfx != null:
+		sfx.play("switch", 0.04, -7.0)
 
 	var p := player_body.position
+	var tag_theme: String = StageVfx.theme_for_char(String(ch["id"]), true, fever_timer > 0.0)
 	_spawn_3d_ring(Vector3(p.x, 0.05, p.z), 0.35, 2.35, 0.30, ch["accent"])
-	_spawn_3d_sparks(p + Vector3(fwd * 0.7, 0.85, 0.0), Vector3(fwd * 5.0, 2.5, 0.0), 18, ch["accent"])
+	vfx.spawn_slash_combo(p, facing, "horiz", tag_theme)
 	_spawn_popup(p + Vector3(0.0, 2.25, 0.0), "援護進場! %s" % ch["name"], ch["accent"])
 	# Immediate assist entry strike damage!
-	_perform_player_hitbox(24.0, 3.2, 1.35, true)
+	_perform_player_hitbox(24.0, 3.2, 1.35, true, true)
 
 
 func _sync_active_visuals() -> void:
@@ -505,9 +738,17 @@ func _sync_active_visuals() -> void:
 	mat.albedo_color = Color(col.r, col.g, col.b, 0.82)
 
 
-func _trigger_attack() -> void:
+func _trigger_attack(style: String = "atk1") -> void:
+	# Hurt animation can be cancelled immediately by attack input (grants brief reversal window!)
+	if hurt_active:
+		_cancel_hurt(true)
+		var move_x: float = Input.get_axis("move_left", "move_right")
+		if move_x > 0.1: facing = "right"
+		elif move_x < -0.1: facing = "left"
 	if not atk_active:
+		atk_buffer_timer = 0.0
 		atk_active = true
+		atk_style = style
 		atk_stage = 1
 		atk_queued = false
 		anim_state = "atk_combo"
@@ -519,18 +760,52 @@ func _trigger_attack() -> void:
 
 
 # ==============================================================================
-# MAIN SIMULATION LOOP (2.5D Movement, 3-Hit Combo, Enemies, Parallax Clouds, 3D VFX)
+# MAIN SIMULATION LOOP: Fixed-step Physics (_physics_process) + Visuals (_process)
 # ==============================================================================
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if esc_menu_open:
-		_update_hud()
 		return
 	if switch_cd > 0.0:
 		switch_cd = maxf(0.0, switch_cd - delta)
+	if invuln_timer > 0.0:
+		invuln_timer = maxf(0.0, invuln_timer - delta)
+	if reversal_window_timer > 0.0:
+		reversal_window_timer = maxf(0.0, reversal_window_timer - delta)
+	if jump_buffer_timer > 0.0:
+		jump_buffer_timer = maxf(0.0, jump_buffer_timer - delta)
+	if atk_buffer_timer > 0.0:
+		atk_buffer_timer = maxf(0.0, atk_buffer_timer - delta)
+		if not hurt_active and not atk_active:
+			_trigger_attack()
 	if fever_timer > 0.0:
 		fever_timer = maxf(0.0, fever_timer - delta)
+		_fever_hud_tick += delta
+		if _fever_hud_tick >= 0.1:
+			_fever_hud_tick = 0.0
+			mark_hud_dirty()
 		if fever_timer <= 0.0:
 			_sync_active_visuals()
+			mark_hud_dirty()
+
+	if hitstop_timer > 0.0:
+		hitstop_timer = maxf(0.0, hitstop_timer - delta)
+	else:
+		if combo_count > 0 and combo_timer > 0.0:
+			combo_timer = maxf(0.0, combo_timer - delta)
+			if combo_timer <= 0.0:
+				_end_combo(false)
+		_update_player(delta)
+		enemy_mgr.update_enemies(delta)
+		enemy_mgr.update_projectiles(delta)
+
+
+func _process(delta: float) -> void:
+	if esc_menu_open:
+		_esc_info_tick += delta
+		if _esc_info_tick >= 0.25 or _hud_dirty:
+			_esc_info_tick = 0.0
+			_update_hud()
+		return
 
 	# Drift separate pixel clouds continuously across sky!
 	for cn in cloud_nodes:
@@ -539,26 +814,18 @@ func _process(delta: float) -> void:
 		if sp.position.x > 66.0:
 			sp.position.x = -42.0
 
-	if hitstop_timer > 0.0:
-		hitstop_timer = maxf(0.0, hitstop_timer - delta)
-	else:
-		_update_player(delta)
-		enemy_mgr.update_enemies(delta)
-		enemy_mgr.update_projectiles(delta)
-
 	vfx.update_vfx(delta)
 	_update_camera(delta)
 	hud.update_popups(delta)
-	_update_hud()
+	hud.update_combo_bar(delta, combo_count, combo_timer, combo_max_timer)
+	if _hud_dirty:
+		_update_hud()
 
 
 func _update_player(delta: float) -> void:
-	var dir_x := 0.0
-	var dir_z := 0.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): dir_x += 1.0
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):  dir_x -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):  dir_z += 1.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):    dir_z -= 1.0
+	var move_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var dir_x: float = move_vec.x
+	var dir_z: float = move_vec.y
 
 	# Vertical jump physics (Y axis)
 	if not player_on_ground:
@@ -569,29 +836,106 @@ func _update_player(delta: float) -> void:
 			player_vy = 0.0
 			player_on_ground = true
 			_spawn_3d_ring(Vector3(player_body.position.x, 0.03, player_body.position.z), 0.2, 0.8, 0.18, Color(0.85, 0.90, 0.96))
+			_try_consume_jump_buffer()
 
 	var fever_spd := 1.22 if fever_timer > 0.0 else 1.0
 
-	if atk_active:
+	if hurt_active:
+		hurt_elapsed += delta
+		# Held directional input cancels hurt after a tiny 50ms visual hit-flash (fresh presses cancel instantly in _unhandled_input)
+		if hurt_elapsed >= HURT_MOVE_CANCEL_MIN_T and (absf(dir_x) > 0.15 or absf(dir_z) > 0.15):
+			_cancel_hurt(true)
+
+	if hurt_active:
+		anim_state = "hurt"
+		if cur_frame in [1, 2, 3]:
+			player_body.position.x = clampf(player_body.position.x + hurt_knockback_dir * 1.45 * delta, LANE_MIN_X, LANE_MAX_X)
+		hurt_frame_timer += delta
+		var hdur: float = OL_HURT_DURS[mini(cur_frame, OL_HURT_DURS.size() - 1)]
+		if hurt_frame_timer >= hdur:
+			hurt_frame_timer -= hdur
+			if cur_frame + 1 >= OL_HURT_DURS.size():
+				_cancel_hurt(false)
+			else:
+				cur_frame += 1
+	elif atk_active:
 		anim_state = "atk_combo"
 		var fwd := 1.0 if facing == "right" else -1.0
 		var is_ol_atk: bool = (party.size() > active_idx and String(party[active_idx]["id"]) == "ol")
-		if is_ol_atk:
+		if is_ol_atk and atk_style == "atk2":
+			# OL 4.3-Head 18f Attack 2 (Gwen 0:31 3-Stage Basic Combo):
+			#   Stage 1 (0..5):   3D Horizontal Sweep (VFX @ idx 2, hit @ idx 3)
+			#   Stage 2 (6..11):  Wide 2-Hand Open -> KA-CHAK! Snip (VFX + hit @ idx 8)
+			#   Stage 3 (12..17): Fencing Chamber -> Horizontal Piston Thrust (VFX + finisher @ idx 13)
+			if cur_frame != last_atk_hit_frame:
+				last_atk_hit_frame = cur_frame
+				var g_theme: String = StageVfx.theme_for_char("ol", false, fever_timer > 0.0)
+				var g_fin_theme: String = StageVfx.theme_for_char("ol", true, fever_timer > 0.0)
+				if cur_frame == 2:
+					vfx.spawn_slash_combo(player_body.position, facing, "gwen_sweep", g_theme)
+					if sfx != null: sfx.play("slash", 0.08, -9.0)
+				elif cur_frame == 3:
+					_perform_player_hitbox(24.0, 2.95, 1.25, false)
+				elif cur_frame == 8:
+					vfx.spawn_slash_combo(player_body.position, facing, "gwen_snip", g_theme)
+					if sfx != null: sfx.play("slash", 0.06, -7.5)
+					_perform_player_hitbox(36.0, 3.15, 1.30, false)
+				elif cur_frame == 13:
+					vfx.spawn_slash_combo(player_body.position, facing, "gwen_thrust", g_fin_theme)
+					if sfx != null: sfx.play("slash_heavy", 0.06, -6.5)
+					_perform_player_hitbox(48.0, 3.55, 1.45, true)
+
+			if cur_frame in [2, 3, 7, 8, 13]:
+				var lunge_spd: float = 4.6 if cur_frame == 13 else 3.2
+				player_body.position.x = clampf(player_body.position.x + fwd * lunge_spd * delta, LANE_MIN_X, LANE_MAX_X)
+
+			atk_frame_timer += delta * fever_spd
+			var odur2: float = OL_ATK2_DURS[mini(cur_frame, OL_ATK2_DURS.size() - 1)]
+			if atk_frame_timer >= odur2:
+				atk_frame_timer -= odur2
+				var onf2 := cur_frame + 1
+				if cur_frame == 5:
+					if atk_queued:
+						atk_stage = 2; atk_queued = false; cur_frame = 6
+					else:
+						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
+				elif cur_frame == 11:
+					if atk_queued:
+						atk_stage = 3; atk_queued = false; cur_frame = 12
+					else:
+						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
+				elif onf2 >= OL_ATK2_DURS.size():
+					atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
+				else:
+					cur_frame = onf2
+		elif is_ol_atk:
 			# OL 4.3-Head 19f Attack 1 Combo:
 			#   Stage 1 (0..10): Windup -> Rising Uppercut Slash (hit @ idx 9)
 			#   Stage 2 (11..14): +104d Apex -> 102d Fan Ground Cleave (hit @ idx 13)
 			#   Stage 3 (15..18): Over-Top Whip -> Low Forward Thrust Finish (hit @ idx 16)
 			if cur_frame != last_atk_hit_frame:
 				last_atk_hit_frame = cur_frame
-				if cur_frame == 9:
+				var ol_theme: String = StageVfx.theme_for_char("ol", false, fever_timer > 0.0)
+				var ol_fin_theme: String = StageVfx.theme_for_char("ol", true, fever_timer > 0.0)
+				if cur_frame == 2:
+					vfx.spawn_slash_combo(player_body.position, facing, "windup", ol_theme)
+				elif cur_frame == 5:
+					vfx.spawn_charge_arc(player_body.position + Vector3(-fwd * 0.58, 0.18, 0.07), facing, ol_theme)
+				elif cur_frame == 8:
+					vfx.spawn_slash_combo(player_body.position, facing, "uppercut", ol_theme)
+					if sfx != null: sfx.play("slash", 0.08, -9.0)
+				elif cur_frame == 9:
 					_perform_player_hitbox(24.0, 2.85, 1.20, false)
+				elif cur_frame == 12:
+					vfx.spawn_slash_combo(player_body.position, facing, "cleave", ol_theme)
+					if sfx != null: sfx.play("slash", 0.08, -8.0)
 				elif cur_frame == 13:
+					vfx.spawn_ground_impact(player_body.position, facing, ol_theme)
 					_perform_player_hitbox(34.0, 3.15, 1.30, false)
-					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.05, 0.04, player_body.position.z), 0.20, 1.85, 0.24, Color(0.68, 0.42, 0.98))
 				elif cur_frame == 16:
+					vfx.spawn_slash_combo(player_body.position, facing, "thrust", ol_fin_theme)
+					if sfx != null: sfx.play("slash_heavy", 0.06, -6.5)
 					_perform_player_hitbox(48.0, 3.45, 1.45, true)
-					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.25, 0.04, player_body.position.z), 0.25, 2.55, 0.34, Color(0.96, 0.14, 0.54))
-					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.25, 0.05, player_body.position.z), 0.15, 1.75, 0.22, Color(1.0, 0.92, 0.45))
 
 			if cur_frame in [8, 12, 15]:
 				player_body.position.x = clampf(player_body.position.x + fwd * 3.6 * delta, LANE_MIN_X, LANE_MAX_X)
@@ -619,14 +963,21 @@ func _update_player(delta: float) -> void:
 			# Fina 18f 3-Hit Combo
 			if cur_frame != last_atk_hit_frame:
 				last_atk_hit_frame = cur_frame
+				var cid: String = String(party[active_idx]["id"])
+				var c_theme: String = StageVfx.theme_for_char(cid, false, fever_timer > 0.0)
+				var c_fin_theme: String = StageVfx.theme_for_char(cid, true, fever_timer > 0.0)
 				if cur_frame == 1:
+					vfx.spawn_slash_combo(player_body.position, facing, "horiz", c_theme)
+					if sfx != null: sfx.play("slash", 0.08, -9.0)
 					_perform_player_hitbox(22.0, 2.75, 1.15, false)
 				elif cur_frame == 6:
+					vfx.spawn_slash_combo(player_body.position, facing, "uppercut", c_theme)
+					if sfx != null: sfx.play("slash", 0.08, -8.5)
 					_perform_player_hitbox(28.0, 2.65, 1.20, false)
 				elif cur_frame == 13:
+					vfx.spawn_slash_combo(player_body.position, facing, "cleave", c_fin_theme)
+					if sfx != null: sfx.play("slash_heavy", 0.06, -6.5)
 					_perform_player_hitbox(46.0, 3.35, 1.45, true)
-					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.15, 0.04, player_body.position.z), 0.25, 2.55, 0.34, Color(0.96, 0.14, 0.54))
-					_spawn_3d_ring(Vector3(player_body.position.x + fwd * 1.15, 0.05, player_body.position.z), 0.15, 1.75, 0.22, Color(1.0, 0.92, 0.45))
 
 			if cur_frame in [1, 6, 12]:
 				player_body.position.x = clampf(player_body.position.x + fwd * 3.8 * delta, LANE_MIN_X, LANE_MAX_X)
@@ -659,7 +1010,7 @@ func _update_player(delta: float) -> void:
 			if (dash_run_dir == 1 and dir_x < -0.05) or (dash_run_dir == -1 and dir_x > 0.05):
 				is_dash_running = false
 				dash_run_dir = 0
-		var running := moving and (is_dash_running or Input.is_key_pressed(KEY_SHIFT))
+		var running := moving and (is_dash_running or Input.is_action_pressed("run_hold"))
 		if dir_x > 0.05: facing = "right"
 		elif dir_x < -0.05: facing = "left"
 
@@ -696,6 +1047,13 @@ func _update_player(delta: float) -> void:
 		var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.015) * 0.14
 		player_aura.scale = Vector3(pulse, 0.15, 0.65 * pulse)
 
+	# Subtle i-frames blink feedback on sprite alpha
+	if invuln_timer > 0.0 and not hurt_active:
+		var blink_dim: bool = (int(floor(invuln_timer * 20.0)) % 2) == 0
+		player_sprite.modulate.a = 0.55 if blink_dim else 1.0
+	else:
+		player_sprite.modulate.a = 1.0
+
 	_apply_player_frame()
 
 
@@ -703,8 +1061,10 @@ func _apply_player_frame() -> void:
 	var use_ol: bool = (party.size() > active_idx and String(party[active_idx]["id"]) == "ol")
 	if use_ol:
 		var okey := ""
-		if atk_active:
-			okey = "atk1_armed_%s" % facing
+		if hurt_active:
+			okey = "hurt_armed_%s" % facing
+		elif atk_active:
+			okey = "%s_armed_%s" % [atk_style, facing]
 		else:
 			var act := "stay" if anim_state == "armed_stay" else ("move" if anim_state == "armed_move" else "run")
 			var arm_tag := "armed" if ol_armed else "unarmed"
@@ -733,12 +1093,17 @@ func _apply_player_frame() -> void:
 	player_sprite.region_rect = Rect2(ff_idx * FINA_FRAME_PX, 0, FINA_FRAME_PX, FINA_FRAME_PX)
 
 
-func _perform_player_hitbox(base_dmg: float, reach_x: float, lane_z_tol: float, heavy: bool) -> void:
+func _perform_player_hitbox(base_dmg: float, reach_x: float, lane_z_tol: float, heavy: bool, is_assist: bool = false) -> void:
 	var ch := party[active_idx]
 	var fwd := 1.0 if facing == "right" else -1.0
 	var p := player_body.position
-	var hit_any := false
+	var hits_landed: int = 0
+	var swing_total_dmg: float = 0.0
+	var did_counter: bool = false
+	var did_weakness: bool = false
+	var did_reversal: bool = (reversal_window_timer > 0.0)
 	var fever_dmg := 1.35 if fever_timer > 0.0 else 1.0
+	var combo_mult: float = float(get_combo_rank(combo_count + 1)["mult"])
 
 	for e in enemy_mgr.enemies:
 		if not e["alive"]:
@@ -747,58 +1112,135 @@ func _perform_player_hitbox(base_dmg: float, reach_x: float, lane_z_tol: float, 
 		var dx := (ep.x - p.x) * fwd
 		var dz := absf(ep.z - p.z)
 		if dx >= -0.45 and dx <= reach_x and dz <= lane_z_tol:
-			hit_any = true
+			hits_landed += 1
+			var is_counter: bool = (float(e.get("windup_t", 0.0)) > 0.0)
+			if is_counter:
+				did_counter = true
 			var m := Roster.calc_matchup_mult(ch, e["attr"])
-			var dmg: float = base_dmg * float(m["mult"]) * fever_dmg
+			if float(m["mult"]) > 1.2:
+				did_weakness = true
+			var counter_mult: float = 1.20 if is_counter else 1.0
+			var dmg: float = base_dmg * float(m["mult"]) * fever_dmg * combo_mult * counter_mult
+			swing_total_dmg += dmg
 			e["hp"] = maxf(0.0, e["hp"] - dmg)
-			e["hurt_t"] = 0.26
+			e["hurt_t"] = 0.34 if is_counter else 0.26
 			e["vel_x"] = fwd * (6.2 if heavy else 3.2)
-			_add_excitement(ch, m["excite"] * (1.3 if heavy else 1.0))
+			_add_excitement(ch, m["excite"] * (1.3 if heavy else 1.0) * (1.25 if is_counter else 1.0))
 
 			var hit_pos := ep + Vector3(0.0, 0.95, 0.0)
-			_spawn_3d_sparks(hit_pos, Vector3(fwd * 4.2, 2.4, 0.0), 16 if heavy else 10, m["col"] if m["tag"] != "" else ch["accent"])
+			var hit_theme: String = StageVfx.theme_for_char(String(ch["id"]), heavy or is_counter, fever_timer > 0.0)
+			vfx.spawn_hit_lightning(hit_pos, fwd, heavy or is_counter, hit_theme, e["root"])
 			var txt := "%d" % int(round(dmg))
-			if m["tag"] != "":
+			if is_counter:
+				txt += " COUNTER!"
+			elif m["tag"] != "":
 				txt += " " + m["tag"]
-			_spawn_popup(ep + Vector3(0.0, 1.9, 0.0), txt, m["col"])
+			var pop_col: Color = Color(1.0, 0.92, 0.25) if is_counter else m["col"]
+			_spawn_popup(ep + Vector3(0.0, 1.9, 0.0), txt, pop_col)
 
 			if e["hp"] <= 0.0:
 				e["alive"] = false
 				e["root"].visible = false
-				_spawn_3d_sparks(hit_pos, Vector3(0.0, 3.6, 0.0), 26, Roster.attr_color(e["attr"]))
+				vfx.spawn_ko_burst(hit_pos, hit_theme)
+				if sfx != null:
+					sfx.play("ko", 0.05, -6.0)
 				_spawn_popup(ep + Vector3(0.0, 2.2, 0.0), "撃破!", Color(1.0, 0.92, 0.35))
+				if not stage_cleared and enemy_mgr.count_alive() == 0:
+					stage_cleared = true
+					_spawn_popup(player_body.position + Vector3(0.0, 2.65, 0.0), "★ 區域淨空！按 [R] 重新挑戰 ★", Color(0.55, 1.0, 0.72))
 			else:
 				enemy_mgr.refresh_enemy_label(e)
 
-	if hit_any:
-		hitstop_timer = 0.048 if heavy else 0.024
-		cam_shake = 0.28 if heavy else 0.12
+	if hits_landed > 0:
+		if did_reversal:
+			reversal_window_timer = 0.0
+		var callout: String = ""
+		if did_counter:
+			callout = "COUNTER! 打斷反擊"
+		elif is_assist:
+			callout = "TAG ASSIST! 援護續連"
+		elif did_reversal:
+			callout = "REVERSAL! 受擊反打"
+		elif hits_landed >= 3:
+			callout = "TRIPLE HIT! 同時命中"
+		elif hits_landed == 2:
+			callout = "DOUBLE HIT! 雙重命中"
+		elif heavy:
+			callout = "FINISHER! 終結重斬"
+		elif did_weakness:
+			callout = "WEAKNESS! 屬性克制"
+		_register_combo_hits(hits_landed, swing_total_dmg, callout, is_assist)
+		hitstop_timer = 0.056 if (heavy or did_counter) else 0.024
+		add_cam_trauma(0.72 if (heavy or did_counter) else 0.38, fwd * (0.18 if (heavy or did_counter) else 0.07))
+		if sfx != null:
+			var combo_pitch: float = 1.0 + minf(0.28, float(combo_count) * 0.018)
+			sfx.play("hit_heavy" if heavy else "hit", 0.05, -6.5 if heavy else -8.5, combo_pitch)
+			if did_counter:
+				sfx.play("counter", 0.02, -7.0)
+		mark_hud_dirty()
 
 
 func _add_excitement(ch: Dictionary, amount: float) -> void:
 	ch["excitement"] = clampf(ch["excitement"] + amount, 0.0, 100.0)
+	mark_hud_dirty()
 	if ch["excitement"] >= 100.0 and fever_timer <= 0.0:
 		ch["excitement"] = 0.0
 		fever_timer = 8.0
-		cam_shake = 0.25
+		_fever_hud_tick = 0.0
+		add_cam_trauma(0.62)
 		_sync_active_visuals()
 		var p := player_body.position
-		_spawn_3d_ring(Vector3(p.x, 0.05, p.z), 0.3, 3.2, 0.40, Color(1.0, 0.90, 0.30))
-		_spawn_3d_sparks(p + Vector3(0.0, 1.0, 0.0), Vector3(0.0, 4.5, 0.0), 28, Color(1.0, 0.88, 0.32))
+		vfx.spawn_fever_burst(p)
+		if sfx != null:
+			sfx.play("fever", 0.0, -6.0)
 		_spawn_popup(p + Vector3(0.0, 2.45, 0.0), "★ 超載覺醒! %s ★" % ch["virtue_name"], Color(1.0, 0.92, 0.35))
 
 
-func _damage_player(raw_dmg: float, src_attr: int, src_label: String) -> void:
+func _damage_player(raw_dmg: float, src_attr: int, src_label: String, ignore_invuln: bool = false) -> void:
+	if not ignore_invuln and invuln_timer > 0.0:
+		return
 	var ch := party[active_idx]
 	var mult := 1.35 if src_attr == ch["weak_attr"] else (0.75 if src_attr == ch["strong_attr"] else 1.0)
 	var dmg := raw_dmg * mult
 	ch["hp"] = maxf(1.0, ch["hp"] - dmg)
-	cam_shake = 0.18
+	if not ignore_invuln:
+		invuln_timer = 0.65
+	if combo_count > 0:
+		_end_combo(true)
+	add_cam_trauma(0.48)
+	mark_hud_dirty()
+	if sfx != null:
+		sfx.play("hurt", 0.07, -7.5)
 	_spawn_popup(player_body.position + Vector3(0.0, 2.0, 0.0), "-%d (%s)" % [int(round(dmg)), src_label], Color(1.0, 0.36, 0.42))
 
-	# OL rig2d 立繪顯示中時，受擊播放 click（含受擊表情換臉）
+	# Low-HP auto armor-break trigger (uses break_excite_delta from CharacterRoster)
+	var was_broken: bool = bool(ch["broken"])
+	if not was_broken and float(ch["hp"]) <= float(ch["max_hp"]) * 0.35:
+		ch["broken"] = true
+		var delta_ex: float = float(ch.get("break_excite_delta", 0.0))
+		if delta_ex != 0.0:
+			_add_excitement(ch, delta_ex)
+		_sync_active_visuals()
+		_spawn_popup(player_body.position + Vector3(0.0, 2.4, 0.0), "危機破衣！能量 %+d" % int(delta_ex), Color(1.0, 0.45, 0.78))
+
+	# OL 受擊時立即播放 8 幀「巨剪護臉・刀刃朝下」防禦受擊動畫（可被任何操作取消），並觸發立繪 click
 	var is_ol_active: bool = (String(ch["id"]) == "ol")
 	var is_broken: bool = bool(ch["broken"])
+	if is_ol_active:
+		atk_active = false
+		atk_stage = 0
+		atk_queued = false
+		hurt_active = true
+		hurt_frame_timer = 0.0
+		hurt_elapsed = 0.0
+		cur_frame = 0
+		anim_state = "hurt"
+		hurt_knockback_dir = -1.0 if facing == "right" else 1.0
+		var guard_fwd: float = 1.0 if facing == "right" else -1.0
+		var guard_pos: Vector3 = player_body.position + Vector3(guard_fwd * 0.28, 1.05, 0.06)
+		_spawn_3d_ring(guard_pos, 0.08, 0.52, 0.14, Color(0.75, 0.90, 1.0))
+		_spawn_3d_sparks(guard_pos, Vector3(guard_fwd * 1.2, 0.4, 0.0), 6, Color(0.88, 0.72, 1.0))
+		_apply_player_frame()
 	if is_ol_active and not is_broken and hud.hud_portrait_rig != null and hud.hud_portrait_rig.has_animation("click"):
 		hud.hud_portrait_rig.play_oneshot("click", "idle", 0.05, 0.14)
 
@@ -808,13 +1250,15 @@ func _damage_player(raw_dmg: float, src_attr: int, src_label: String) -> void:
 
 
 # ==============================================================================
-# CAMERA FOLLOW & SHAKE (enemy AI -> stage/stage_enemies.gd, sparks/rings -> stage/stage_vfx.gd)
+# CAMERA FOLLOW & TRAUMA² SHAKE (enemy AI -> stage/stage_enemies.gd, sparks/rings -> stage/stage_vfx.gd)
 # ==============================================================================
 func _update_camera(delta: float) -> void:
 	var target_x := clampf(player_body.position.x + (1.1 if facing == "right" else -1.1), LANE_MIN_X + 4.5, LANE_MAX_X - 4.5)
 	cam_x = lerpf(cam_x, target_x, minf(1.0, delta * 6.5))
-	cam_shake = maxf(0.0, cam_shake - delta * 1.45)
-	var sh := Vector3(randf_range(-cam_shake, cam_shake), randf_range(-cam_shake, cam_shake), 0.0)
+	cam_trauma = maxf(0.0, cam_trauma - delta * 2.1)
+	cam_kick_x = lerpf(cam_kick_x, 0.0, minf(1.0, delta * 14.0))
+	var shake_mag: float = cam_trauma * cam_trauma * 0.42
+	var sh := Vector3(randf_range(-shake_mag, shake_mag) + cam_kick_x, randf_range(-shake_mag, shake_mag), 0.0)
 	var cp := Vector3(cam_x, 2.38, 9.326) + sh
 	# Snap camera X/Y to the low-res pixel grid -> no sub-pixel shimmer while following
 	cp.x = snappedf(cp.x, WORLD_PX)
@@ -852,6 +1296,7 @@ func _build_hud() -> void:
 
 
 func _update_hud() -> void:
+	_hud_dirty = false
 	hud.update_hud()
 	if esc_menu_open and esc_menu != null:
 		esc_menu.update_stage_info()

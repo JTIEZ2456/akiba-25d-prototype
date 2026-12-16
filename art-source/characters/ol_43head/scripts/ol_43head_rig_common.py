@@ -14,9 +14,11 @@ import math
 import bpy
 from mathutils import Vector, Euler, Matrix
 
-WORK_DIR = r"f:\gemini\akiba-25d-prototype\art-source\characters\ol_43head"
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+WORK_DIR = os.path.dirname(_SCRIPT_DIR)
 SIDE_DIR = os.path.join(WORK_DIR, "run_side")
-SPRITES_DIR = r"f:\gemini\akiba-25d-prototype\assets\sprites\ol_43head"
+REPO_ROOT = os.path.abspath(os.path.join(WORK_DIR, "..", "..", ".."))
+SPRITES_DIR = os.path.join(REPO_ROOT, "assets", "sprites", "ol_43head")
 
 with open(os.path.join(WORK_DIR, "ol_meta.json"), "r", encoding="utf-8") as _f:
     META = json.load(_f)
@@ -228,3 +230,101 @@ def verify_asset_contract_gate(arm_near_obj, arm_far_obj, hair_side_objs):
     for hobj in hair_side_objs:
         _check_tex(hobj, "HairBack_Side_tex_3d.png")
     print("[ASSET_CONTRACT_GATE] PASS: Real hand-painted Arms (tex_3d_band) & Side Hair (HairBack_Side_tex_3d) verified!")
+
+
+def sculpt_slender_scissor_blade(obj, width_scale=0.60, len_scale=1.12):
+    """
+    D1 Slender Sci-Fi Blade Sculpt: smoothly narrows blade width (0.60x) and elongates blade (1.12x)
+    with a crisp tip taper ONLY above pivot (z > 0.04m). Pivot and handle rings (z <= 0.04m) remain
+    100% untouched so LOCAL_GRIP_D and LOCAL_GRIP_C stay exact to 0.0000m!
+    """
+    for v in obj.data.vertices:
+        if v.co.z > 0.04:
+            t = min(1.0, (v.co.z - 0.04) / 0.14)
+            s_smooth = t * t * (3.0 - 2.0 * t)
+            tip_t = max(0.0, (v.co.z - 0.35) / 0.42)
+            w_fac = 1.0 + (width_scale - 1.0) * s_smooth - 0.10 * tip_t * s_smooth
+            v.co.x *= max(0.45, w_fac)
+            v.co.z = 0.04 + (v.co.z - 0.04) * (1.0 + (len_scale - 1.0) * s_smooth)
+    obj.data.update()
+
+
+def make_3d_steel_mat(name, tex_path, sign=1.0):
+    """
+    Hand-painted D1 sci-fi steel texture + subtle 3D directional normal shading so
+    bevels, blade spine thickness, and 3/4 perspective pop cleanly at 240px!
+    """
+    assert os.path.exists(tex_path), f"[ASSET_CONTRACT_GATE] Missing texture: {tex_path}"
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = 1.0
+
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    img = bpy.data.images.load(tex_path, check_existing=True)
+    img.colorspace_settings.name = "sRGB"
+    img.pack()
+    tex.image = img
+    tex.interpolation = "Closest"
+    tex.extension = "EXTEND"
+
+    geom = nt.nodes.new("ShaderNodeNewGeometry")
+    dot = nt.nodes.new("ShaderNodeVectorMath")
+    dot.operation = "DOT_PRODUCT"
+    lvec = Vector((0.46 * sign, -0.74, 0.49)).normalized()
+    dot.inputs[1].default_value = (lvec.x, lvec.y, lvec.z)
+    nt.links.new(geom.outputs["Normal"], dot.inputs[0])
+
+    map_r = nt.nodes.new("ShaderNodeMapRange")
+    map_r.clamp = True
+    map_r.inputs["From Min"].default_value = -0.25
+    map_r.inputs["From Max"].default_value = 1.0
+    map_r.inputs["To Min"].default_value = 0.64
+    map_r.inputs["To Max"].default_value = 1.12
+    nt.links.new(dot.outputs["Value"], map_r.inputs["Value"])
+
+    mul = nt.nodes.new("ShaderNodeVectorMath")
+    mul.operation = "SCALE"
+    nt.links.new(tex.outputs["Color"], mul.inputs[0])
+    nt.links.new(map_r.outputs["Result"], mul.inputs["Scale"])
+
+    nt.links.new(mul.outputs["Vector"], emit.inputs["Color"])
+    nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def create_scifi_pivot_hub(name, col):
+    """D1 stepped dark-titanium CNC rotary capacitor pivot hub (dark flange + cyan core + hex nut + silver pin)."""
+    import bmesh
+    mat_dark_ti = make_solid_emit_mat(f"{name}_DarkTi", (0.11, 0.13, 0.18, 1.0))
+    mat_gunmet  = make_solid_emit_mat(f"{name}_Gunmet", (0.24, 0.28, 0.36, 1.0))
+    mat_cyan    = make_solid_emit_mat(f"{name}_Cyan",   (0.28, 0.94, 1.00, 1.0))
+    mat_silver  = make_solid_emit_mat(f"{name}_Silver", (0.78, 0.86, 0.94, 1.0))
+
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    obj = bpy.data.objects.new(name, mesh)
+    col.objects.link(obj)
+    bm = bmesh.new()
+    rot_x = Matrix.Rotation(math.radians(90), 4, "X")
+    r0 = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=24, radius1=0.050, radius2=0.048, depth=0.040, matrix=rot_x)
+    for v in r0["verts"]:
+        for f in v.link_faces: f.material_index = 0
+    r1 = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=24, radius1=0.039, radius2=0.039, depth=0.046, matrix=rot_x)
+    for v in r1["verts"]:
+        for f in v.link_faces: f.material_index = 2
+    r2 = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=6, radius1=0.030, radius2=0.028, depth=0.054, matrix=rot_x)
+    for v in r2["verts"]:
+        for f in v.link_faces: f.material_index = 1
+    r3 = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=12, radius1=0.012, radius2=0.012, depth=0.060, matrix=rot_x)
+    for v in r3["verts"]:
+        for f in v.link_faces: f.material_index = 3
+    bm.to_mesh(mesh)
+    bm.free()
+    for m in (mat_dark_ti, mat_gunmet, mat_cyan, mat_silver):
+        obj.data.materials.append(m)
+    obj["part_type"] = "Scissor_Pivot"
+    return obj

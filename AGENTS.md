@@ -1,6 +1,8 @@
 # Akiba 2.5D Prototype — Agent 作業指引
 
-本專案為 Godot 4.7.2 2.5D/3D 混合動作原型（路徑：`F:\gemini\akiba-25d-prototype`）。所有參與本專案的 Agent 在動工前請先閱讀以下對應規範文件。
+本專案為 Godot 4.7.2 2.5D/3D 混合動作原型（路徑：`D:\godot\akiba_demo`）。所有參與本專案的 Agent 在動工前請先閱讀以下對應規範文件。
+
+For any game-development task, load the `router` skill first and follow the skill it points to.
 
 ## 必讀規範與設定檔
 
@@ -33,7 +35,7 @@
 
 - **Godot 4.7.2 驗證（每次改動腳本或素材後必跑）**：
   ```powershell
-  & "F:\godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path "F:\gemini\akiba-25d-prototype" --quit-after 30
+  & "D:\godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path "D:\godot\akiba_demo" --quit-after 30
   ```
   必須 exit code `0` 且無 parse / load 錯誤（注意 GDScript 4.7.2 從無型別 Dictionary 取值不可用 `:=` 推導 `bool`，須顯式標註 `: bool`）。
 - **Blender CLI**：執行 Python 腳本一律加上 `--python-exit-code 1`。

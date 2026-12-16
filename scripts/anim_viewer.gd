@@ -12,11 +12,36 @@ extends Control
 const CATALOG_PATH := "res://data/anim_catalog.json"
 const GAME_SCENE_PATH := "res://scenes/akiba_stage_01.tscn"
 const SPRITES_SCAN_ROOT := "res://assets/sprites"
+const PixelAtlasScript = preload("res://scripts/stage/pixel_vfx_atlas.gd")
+
+const OL_ATK1_DURS: Array[float] = [
+	0.024, 0.022, 0.022, 0.024, 0.022, 0.020, 0.018, 0.024,
+	0.036, 0.036, 0.048, 0.048,
+	0.036, 0.110, 0.052,
+	0.042, 0.115, 0.055, 0.125,
+]
+const OL_ATK2_DURS: Array[float] = [
+	0.045, 0.055, 0.050, 0.085, 0.065, 0.055,
+	0.055, 0.065, 0.095, 0.075, 0.055, 0.060,
+	0.065, 0.095, 0.085, 0.060, 0.055, 0.055,
+]
+const OL_HURT_DURS: Array[float] = [
+	0.055, 0.085, 0.105, 0.105, 0.110, 0.100, 0.085, 0.110,
+]
+const FINA_COMBO_DURS: Array[float] = [
+	0.090, 0.062, 0.130, 0.080, 0.075, 0.090,
+	0.062, 0.130, 0.080, 0.090,
+	0.100, 0.115, 0.058, 0.175, 0.105, 0.090, 0.100, 0.130,
+]
+const VFX_WINDUP_DURS: Array[float] = [0.022, 0.024, 0.024, 0.022]
+const VFX_SLASH_DURS: Array[float]  = [0.028, 0.038, 0.038, 0.036, 0.034, 0.030]
+const VFX_RING_DURS: Array[float]   = [0.032, 0.042, 0.045, 0.042, 0.038]
 
 # Data state
 var catalog_data: Dictionary = {}
 var entities: Array = []
 var tex_cache: Dictionary = {}
+var vfx_atlas: PixelAtlasScript
 
 # Selection state
 var category_filter: String = "all"  # "all" | "character" | "monster"
@@ -30,6 +55,7 @@ var cur_flip_h: bool = false
 var is_playing: bool = true
 var play_speed: float = 1.0
 var anim_accum: float = 0.0
+var cur_anim_time: float = 0.0
 var cur_local_frame: int = 0
 var zoom_level: float = 2.0
 var pan_offset: Vector2 = Vector2.ZERO
@@ -43,6 +69,8 @@ var show_head_line: bool = true
 var show_grid: bool = false
 var show_onion: bool = false
 var show_compare_stay: bool = false
+var show_attack_vfx: bool = true
+var use_real_timing: bool = true
 
 # UI Nodes
 var canvas_ctrl: Control
@@ -98,12 +126,15 @@ class _AnimCanvas extends Control:
 
 
 func _ready() -> void:
+	vfx_atlas = PixelAtlasScript.new()
+	for th in ["ol_violet", "ol_finisher", "jk_cyan"]:
+		vfx_atlas.get_pack(th)
 	_load_catalog()
 	_build_ui()
 	_rebuild_entity_list()
 	if entities.size() > 0:
 		_select_entity(0)
-	print("[AnimViewer] Ready! Entities loaded: %d (Characters & Monsters Editor)" % entities.size())
+	print("[AnimViewer] Ready! Entities loaded: %d (Characters & Monsters Editor + Pixel VFX Preview)" % entities.size())
 
 
 func _load_catalog() -> void:
@@ -228,16 +259,18 @@ func _build_ui() -> void:
 	status_toast_lbl = Label.new()
 	status_toast_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_toast_lbl.add_theme_font_size_override("font_size", 13)
+	status_toast_lbl.clip_text = true
+	status_toast_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status_toast_lbl.add_theme_font_size_override("font_size", 12)
 	status_toast_lbl.add_theme_color_override("font_color", Color(0.55, 0.88, 1.0))
-	status_toast_lbl.text = "支援熱重載、洋蔥皮、STAY 並排身高對比、自動掃描新角色/怪物圖集"
+	status_toast_lbl.text = "支援熱重載、⚡攻擊特效、0.1x 慢動作、洋蔥皮與 STAY 對比"
 	top_hb.add_child(status_toast_lbl)
 
-	var reload_top_btn := _make_btn("🔄 熱重載貼圖 (R)", Vector2(138, 30))
+	var reload_top_btn := _make_btn("🔄 熱重載 (R)", Vector2(114, 30))
 	reload_top_btn.pressed.connect(_reload_all_textures)
 	top_hb.add_child(reload_top_btn)
 
-	var back_btn := _make_btn("🎮 返回遊戲 (ESC / F2)", Vector2(166, 30))
+	var back_btn := _make_btn("🎮 返回遊戲 (ESC/F2)", Vector2(156, 30))
 	_style_btn(back_btn, Color(0.16, 0.36, 0.52, 1.0), Color(0.42, 0.88, 1.0, 1.0), Color(1.0, 1.0, 1.0))
 	back_btn.pressed.connect(_return_to_game)
 	top_hb.add_child(back_btn)
@@ -248,13 +281,13 @@ func _build_ui() -> void:
 	mid_hb.add_theme_constant_override("separation", 0)
 	main_vb.add_child(mid_hb)
 
-	# === LEFT SIDEBAR (276px): Category Filter + Entity List + Animation List ===
+	# === LEFT SIDEBAR (248px): Category Filter + Entity List + Animation List ===
 	var left_panel := _make_bar_panel(Color(0.09, 0.10, 0.15, 1.0), Color(0.22, 0.26, 0.36, 1.0))
-	left_panel.custom_minimum_size = Vector2(276, 0)
+	left_panel.custom_minimum_size = Vector2(248, 0)
 	mid_hb.add_child(left_panel)
 
 	var left_vb := VBoxContainer.new()
-	left_vb.add_theme_constant_override("separation", 8)
+	left_vb.add_theme_constant_override("separation", 6)
 	left_panel.add_child(left_vb)
 
 	left_vb.add_child(_make_sec_lbl("1. 角色 / 怪物清單"))
@@ -263,14 +296,14 @@ func _build_ui() -> void:
 	left_vb.add_child(cat_hb)
 	for cdef in [["all", "全部"], ["character", "角色"], ["monster", "怪物"]]:
 		var ck: String = String(cdef[0])
-		var cb := _make_btn(String(cdef[1]), Vector2(0, 28))
+		var cb := _make_btn(String(cdef[1]), Vector2(0, 26))
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cb.pressed.connect(func() -> void: _set_category_filter(ck))
 		cat_hb.add_child(cb)
 		cat_btns[ck] = cb
 
 	var ent_scroll := ScrollContainer.new()
-	ent_scroll.custom_minimum_size = Vector2(0, 195)
+	ent_scroll.custom_minimum_size = Vector2(0, 120)
 	ent_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_vb.add_child(ent_scroll)
 
@@ -283,12 +316,12 @@ func _build_ui() -> void:
 	scan_hb.add_theme_constant_override("separation", 6)
 	left_vb.add_child(scan_hb)
 
-	var scan_btn := _make_btn("🔍 掃描新圖集", Vector2(0, 30))
+	var scan_btn := _make_btn("🔍 掃描新圖集", Vector2(0, 28))
 	scan_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scan_btn.pressed.connect(_scan_sprites_folder)
 	scan_hb.add_child(scan_btn)
 
-	var add_btn := _make_btn("＋ 新增角色/怪物", Vector2(0, 30))
+	var add_btn := _make_btn("＋ 新增條目", Vector2(0, 28))
 	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_btn(add_btn, Color(0.18, 0.34, 0.24, 1.0), Color(0.40, 0.88, 0.56, 1.0), Color(0.96, 1.0, 0.96))
 	add_btn.pressed.connect(func() -> void: _set_add_modal_open(true))
@@ -298,7 +331,7 @@ func _build_ui() -> void:
 	left_vb.add_child(_make_sec_lbl("2. 動作項目"))
 
 	var anim_scroll := ScrollContainer.new()
-	anim_scroll.custom_minimum_size = Vector2(0, 150)
+	anim_scroll.custom_minimum_size = Vector2(0, 100)
 	anim_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_vb.add_child(anim_scroll)
 
@@ -349,53 +382,72 @@ func _build_ui() -> void:
 	center_vb.add_theme_constant_override("separation", 0)
 	mid_hb.add_child(center_vb)
 
-	# Viewport Quick Toolbar (Zoom / Backdrop / Overlays)
+	# Viewport Quick Toolbar (2 compact rows so it NEVER overflows 1280px width!)
 	var vbar := _make_bar_panel(Color(0.11, 0.13, 0.18, 1.0), Color(0.22, 0.26, 0.36, 1.0))
-	vbar.custom_minimum_size = Vector2(0, 38)
+	vbar.custom_minimum_size = Vector2(0, 62)
 	center_vb.add_child(vbar)
 
-	var vhb := HBoxContainer.new()
-	vhb.add_theme_constant_override("separation", 6)
-	vbar.add_child(vhb)
+	var vbar_vb := VBoxContainer.new()
+	vbar_vb.add_theme_constant_override("separation", 4)
+	vbar.add_child(vbar_vb)
+
+	# Row 1: Zoom & Backdrop
+	var vhb1 := HBoxContainer.new()
+	vhb1.add_theme_constant_override("separation", 5)
+	vbar_vb.add_child(vhb1)
 
 	var z_lbl := Label.new()
 	z_lbl.text = "縮放:"
 	z_lbl.add_theme_font_size_override("font_size", 12)
-	vhb.add_child(z_lbl)
+	vhb1.add_child(z_lbl)
 	for zv in [1.0, 2.0, 3.0, 4.0, 6.0]:
 		var zf: float = float(zv)
-		var zb := _make_btn("%dx" % int(zf), Vector2(34, 24))
+		var zb := _make_btn("%dx" % int(zf), Vector2(32, 22))
 		zb.pressed.connect(func() -> void: _set_zoom(zf))
-		vhb.add_child(zb)
+		vhb1.add_child(zb)
 		zoom_btns[int(zf)] = zb
 
-	var rst_view := _make_btn("歸零", Vector2(42, 24))
+	var rst_view := _make_btn("歸零", Vector2(40, 22))
 	rst_view.pressed.connect(func() -> void:
 		pan_offset = Vector2.ZERO
 		canvas_ctrl.queue_redraw()
 	)
-	vhb.add_child(rst_view)
+	vhb1.add_child(rst_view)
 
-	vhb.add_child(VSeparator.new())
+	vhb1.add_child(VSeparator.new())
+	var bg_lbl := Label.new()
+	bg_lbl.text = "背景:"
+	bg_lbl.add_theme_font_size_override("font_size", 12)
+	vhb1.add_child(bg_lbl)
 	for bdef in [[0, "亮灰"], [1, "深色"], [2, "棋盤"], [3, "綠幕"]]:
 		var bi: int = int(bdef[0])
-		var bb := _make_btn(String(bdef[1]), Vector2(42, 24))
+		var bb := _make_btn(String(bdef[1]), Vector2(40, 22))
 		bb.pressed.connect(func() -> void: _set_bg_mode(bi))
-		vhb.add_child(bb)
+		vhb1.add_child(bb)
 		bg_btns[bi] = bb
 
-	vhb.add_child(VSeparator.new())
+	# Row 2: Guides, Onion Skin, Compare STAY, Attack VFX & Real Combat Timing
+	var vhb2 := HBoxContainer.new()
+	vhb2.add_theme_constant_override("separation", 5)
+	vbar_vb.add_child(vhb2)
+
+	var ov_lbl := Label.new()
+	ov_lbl.text = "檢視:"
+	ov_lbl.add_theme_font_size_override("font_size", 12)
+	vhb2.add_child(ov_lbl)
 	for odef in [
 		["floor", "地面線"],
 		["head", "頭頂線"],
 		["grid", "框線"],
 		["onion", "洋蔥皮"],
 		["compare", "對比STAY"],
+		["vfx", "⚡特效"],
+		["timing", "實戰節奏"],
 	]:
 		var ok: String = String(odef[0])
-		var ob := _make_btn(String(odef[1]), Vector2(54, 24))
+		var ob := _make_btn(String(odef[1]), Vector2(52, 22))
 		ob.pressed.connect(func() -> void: _toggle_overlay(ok))
-		vhb.add_child(ob)
+		vhb2.add_child(ob)
 		overlay_btns[ok] = ob
 
 	# Interactive Pixel Canvas
@@ -409,14 +461,21 @@ func _build_ui() -> void:
 	center_vb.add_child(c_inst)
 	canvas_ctrl = c_inst
 
-	# === RIGHT INSPECTOR / EDITOR PANEL (272px) ===
+	# === RIGHT INSPECTOR / EDITOR PANEL (256px, scrollable so it NEVER pushes bottom bar off 720p!) ===
 	var right_panel := _make_bar_panel(Color(0.09, 0.10, 0.15, 1.0), Color(0.22, 0.26, 0.36, 1.0))
-	right_panel.custom_minimum_size = Vector2(272, 0)
+	right_panel.custom_minimum_size = Vector2(256, 0)
 	mid_hb.add_child(right_panel)
 
+	var right_scroll := ScrollContainer.new()
+	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_child(right_scroll)
+
 	var right_vb := VBoxContainer.new()
-	right_vb.add_theme_constant_override("separation", 8)
-	right_panel.add_child(right_vb)
+	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_vb.add_theme_constant_override("separation", 6)
+	right_scroll.add_child(right_vb)
 
 	right_vb.add_child(_make_sec_lbl("動畫與圖集資訊"))
 	info_lbl = Label.new()
@@ -503,15 +562,15 @@ func _build_ui() -> void:
 	frame_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	frame_slider.focus_mode = Control.FOCUS_NONE
 	frame_slider.value_changed.connect(func(v: float) -> void:
-		if not is_playing:
-			cur_local_frame = int(v)
-			canvas_ctrl.queue_redraw()
-			_update_timeline_ui()
-		elif int(v) != cur_local_frame:
-			cur_local_frame = int(v)
-			anim_accum = float(cur_local_frame)
-			canvas_ctrl.queue_redraw()
-			_update_timeline_ui()
+		var ent_s: Dictionary = _get_cur_entity()
+		var anim_s: Dictionary = _get_cur_anim()
+		var tex_s: Texture2D = _load_tex_fresh(_resolve_variant_path(anim_s, cur_armed, cur_facing), false)
+		var fc_s: int = _get_effective_frame_count(ent_s, anim_s, tex_s)
+		cur_local_frame = clampi(int(v), 0, maxi(0, fc_s - 1))
+		anim_accum = float(cur_local_frame)
+		cur_anim_time = _frame_to_anim_time(ent_s, anim_s, fc_s, cur_local_frame) + 0.008
+		canvas_ctrl.queue_redraw()
+		_update_timeline_ui()
 	)
 	bot_hb.add_child(frame_slider)
 
@@ -522,10 +581,10 @@ func _build_ui() -> void:
 	frame_readout_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48))
 	bot_hb.add_child(frame_readout_lbl)
 
-	for spv in [[0.25, "0.25x"], [0.5, "0.5x"], [1.0, "1.0x"], [1.5, "1.5x"], [2.0, "2.0x"]]:
+	for spv in [[0.1, "0.1x"], [0.25, "0.25x"], [0.5, "0.5x"], [1.0, "1.0x"], [1.5, "1.5x"], [2.0, "2.0x"]]:
 		var sf: float = float(spv[0])
 		var sk: String = String(spv[1])
-		var sb := _make_btn(sk, Vector2(48, 32))
+		var sb := _make_btn(sk, Vector2(44, 32))
 		sb.pressed.connect(func() -> void: _set_speed(sf))
 		bot_hb.add_child(sb)
 		speed_btns[sf] = sb
@@ -826,6 +885,7 @@ func _select_anim(idx: int) -> void:
 	cur_anim_idx = clampi(idx, 0, anims.size() - 1)
 	cur_local_frame = 0
 	anim_accum = 0.0
+	cur_anim_time = 0.0
 	_rebuild_anim_list()
 	_sync_variant_buttons()
 	_refresh_inspector()
@@ -886,6 +946,57 @@ func _on_inspector_changed(_val: float) -> void:
 	canvas_ctrl.queue_redraw()
 
 
+func _get_frame_durs(ent: Dictionary, anim: Dictionary, fc: int) -> Array[float]:
+	var eid: String = String(ent.get("id", ""))
+	var aid: String = String(anim.get("id", ""))
+	if use_real_timing:
+		if eid == "ol_43head" and aid == "atk1" and fc == OL_ATK1_DURS.size():
+			return OL_ATK1_DURS
+		if eid == "ol_43head" and aid == "atk2" and fc == OL_ATK2_DURS.size():
+			return OL_ATK2_DURS
+		if eid == "ol_43head" and aid == "hurt" and fc == OL_HURT_DURS.size():
+			return OL_HURT_DURS
+		if eid == "fina_3head" and aid == "atk_combo" and fc == FINA_COMBO_DURS.size():
+			return FINA_COMBO_DURS
+	var fps: float = maxf(0.5, float(anim.get("fps", 12.0)))
+	var d: float = 1.0 / fps
+	var out: Array[float] = []
+	for _i in range(maxi(1, fc)):
+		out.append(d)
+	return out
+
+
+func _get_anim_total_dur(durs: Array[float]) -> float:
+	var tot: float = 0.0
+	for d in durs:
+		tot += d
+	return maxf(0.01, tot)
+
+
+func _frame_to_anim_time(ent: Dictionary, anim: Dictionary, fc: int, f_idx: int) -> float:
+	var durs: Array[float] = _get_frame_durs(ent, anim, fc)
+	var t: float = 0.0
+	var lim: int = clampi(f_idx, 0, durs.size() - 1)
+	for i in range(lim):
+		t += durs[i]
+	return t
+
+
+func _time_to_frame(durs: Array[float], t: float) -> int:
+	var acc: float = 0.0
+	for i in range(durs.size()):
+		acc += durs[i]
+		if t < acc:
+			return i
+	return maxi(0, durs.size() - 1)
+
+
+func _has_attack_vfx(ent: Dictionary, anim: Dictionary) -> bool:
+	var eid: String = String(ent.get("id", ""))
+	var aid: String = String(anim.get("id", ""))
+	return (eid == "ol_43head" and (aid == "atk1" or aid == "atk2")) or (eid == "fina_3head" and aid == "atk_combo")
+
+
 func _process(delta: float) -> void:
 	var ent: Dictionary = _get_cur_entity()
 	var anim: Dictionary = _get_cur_anim()
@@ -895,20 +1006,26 @@ func _process(delta: float) -> void:
 	var tex: Texture2D = _load_tex_fresh(rpath, false)
 	var fc: int = _get_effective_frame_count(ent, anim, tex)
 	if is_playing and fc > 1:
-		var fps: float = maxf(0.5, float(anim.get("fps", 12.0)))
-		anim_accum += delta * fps * play_speed
+		var durs: Array[float] = _get_frame_durs(ent, anim, fc)
+		var total_dur: float = _get_anim_total_dur(durs)
+		cur_anim_time += delta * play_speed
 		var do_loop: bool = bool(anim.get("loop", true))
-		var nf: int = int(floor(anim_accum))
 		if do_loop:
-			nf = nf % fc
-		else:
-			if nf >= fc - 1:
-				nf = fc - 1
-				is_playing = false
-				_sync_play_button()
+			cur_anim_time = fposmod(cur_anim_time, total_dur)
+		elif cur_anim_time >= total_dur:
+			cur_anim_time = maxf(0.0, total_dur - 0.001)
+			is_playing = false
+			_sync_play_button()
+
+		var nf: int = _time_to_frame(durs, cur_anim_time)
+		var vfx_live: bool = show_attack_vfx and _has_attack_vfx(ent, anim)
 		if nf != cur_local_frame:
 			cur_local_frame = nf
+			anim_accum = float(cur_local_frame)
 			_update_timeline_ui()
+			canvas_ctrl.queue_redraw()
+		elif vfx_live:
+			# Keep slash / lightning / spark slow-motion silky smooth even inside a single character frame!
 			canvas_ctrl.queue_redraw()
 
 
@@ -1016,6 +1133,10 @@ func _draw_viewport_canvas(c: Control) -> void:
 	var abs_f: int = start_f + (cur_local_frame % fc)
 	_draw_frame_region(c, tex, main_rect, Rect2(abs_f * fw, 0, fw, fh), cur_flip_h, Color.WHITE)
 
+	# 4b) Live 1:1 Pixel-Art Attack Slash + Lightning + Spark VFX Overlay (supports 0.1x slow-mo & frame scrubbing!)
+	if show_attack_vfx and _has_attack_vfx(ent, anim):
+		_draw_attack_vfx_2d(c, main_rect, ent, anim, fw, fc, floor_y)
+
 	# 5) Reference Guide Lines (Floor Y, Head Y, Frame Box & Center Axis)
 	if show_floor_line:
 		var fy_scr: float = main_y + floor_y * zoom_level
@@ -1034,6 +1155,184 @@ func _draw_frame_region(c: Control, tex: Texture2D, dst: Rect2, src: Rect2, flip
 	if flip_h:
 		use_dst = Rect2(dst.position.x + dst.size.x, dst.position.y, -dst.size.x, dst.size.y)
 	c.draw_texture_rect_region(tex, use_dst, src, mod, false)
+
+
+# ==============================================================================
+# 2D PIXEL-ART ATTACK VFX PREVIEW (EXACT 1:1 MATCH WITH STAGE_VFX, SLOW-MO READY)
+# ==============================================================================
+func _draw_attack_vfx_2d(c: Control, main_rect: Rect2, ent: Dictionary, anim: Dictionary, fw: int, fc: int, floor_y: float) -> void:
+	if vfx_atlas == null:
+		return
+	var durs: Array[float] = _get_frame_durs(ent, anim, fc)
+	var total_dur: float = _get_anim_total_dur(durs)
+	var do_loop: bool = bool(anim.get("loop", true))
+	var eff_flip: bool = (cur_facing == "left") != cur_flip_h
+	var eid: String = String(ent.get("id", ""))
+	var aid: String = String(anim.get("id", ""))
+
+	var events: Array = []
+	if eid == "ol_43head" and aid == "atk2":
+		events = [
+			{"frame": 2,  "kind": "gwen_sweep",  "theme": "ol_violet"},
+			{"frame": 8,  "kind": "gwen_snip",   "theme": "ol_violet"},
+			{"frame": 13, "kind": "gwen_thrust", "theme": "ol_finisher"},
+		]
+	elif eid == "ol_43head":
+		events = [
+			{"frame": 2,  "kind": "windup",        "theme": "ol_violet"},
+			{"frame": 5,  "kind": "charge",        "theme": "ol_violet"},
+			{"frame": 8,  "kind": "uppercut",      "theme": "ol_violet"},
+			{"frame": 12, "kind": "cleave",        "theme": "ol_violet"},
+			{"frame": 13, "kind": "ground_impact", "theme": "ol_violet"},
+			{"frame": 16, "kind": "thrust",        "theme": "ol_finisher"},
+		]
+	elif eid == "fina_3head":
+		events = [
+			{"frame": 1,  "kind": "horiz",         "theme": "jk_cyan"},
+			{"frame": 6,  "kind": "uppercut",      "theme": "jk_cyan"},
+			{"frame": 13, "kind": "cleave",        "theme": "jk_cyan"},
+			{"frame": 13, "kind": "ground_impact", "theme": "jk_cyan"},
+		]
+
+	for ev_var in events:
+		var ev: Dictionary = ev_var
+		var f_trig: int = int(ev["frame"])
+		if f_trig >= fc:
+			continue
+		var trig_t: float = _frame_to_anim_time(ent, anim, fc, f_trig)
+		var age: float = cur_anim_time - trig_t
+		if age < 0.0 and do_loop:
+			age += total_dur
+		if age < 0.0 or age > 0.42:
+			continue
+		_render_vfx_beat_2d(c, main_rect, float(fw), floor_y, eff_flip, String(ev["kind"]), String(ev["theme"]), age, f_trig * 37 + 19)
+
+
+func _render_vfx_beat_2d(
+	c: Control, main_rect: Rect2, fw: float, floor_y: float,
+	eff_flip: bool, kind: String, theme: String, age: float, seed_val: int
+) -> void:
+	var pack: Dictionary = vfx_atlas.get_pack(theme)
+	var px_per_m: float = 1.0 / 0.0120  # exact match to AkibaStage.WORLD_PX = 0.0120
+	var cx: float = fw * 0.5
+
+	match kind:
+		"windup":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_windup"], VFX_WINDUP_DURS, Vector2(cx - 0.432 * px_per_m, floor_y - 0.888 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx - 0.62 * px_per_m, floor_y - 0.78 * px_per_m), Vector2(-1.1, -0.6), 3, age, seed_val + 3, false)
+
+		"charge":
+			_draw_vfx_bolt_2d(c, main_rect, fw, eff_flip, pack["charge_spark"], Vector2(cx - 0.58 * px_per_m, floor_y - 0.18 * px_per_m), age, 0.065, 22.0, seed_val)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx - 0.58 * px_per_m, floor_y - 0.18 * px_per_m), Vector2(0.8, 1.0), 2, age, seed_val + 5, false)
+
+		"uppercut":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_uppercut"], VFX_SLASH_DURS, Vector2(cx + 0.816 * px_per_m, floor_y - 1.176 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.38 * px_per_m, floor_y - 1.24 * px_per_m), Vector2(3.0, 2.8), 4, age, seed_val + 17, false)
+
+		"cleave":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_cleave"], VFX_SLASH_DURS, Vector2(cx + 0.744 * px_per_m, floor_y - 1.200 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.32 * px_per_m, floor_y - 0.92 * px_per_m), Vector2(3.0, 1.6), 4, age, seed_val + 23, false)
+
+		"ground_impact":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["pixel_ring"], VFX_RING_DURS, Vector2(cx + 1.28 * px_per_m, floor_y - 0.04 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.22 * px_per_m, floor_y - 0.28 * px_per_m), Vector2(3.4, 2.8), 5, age, seed_val + 53, false)
+
+		"thrust":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["pixel_ring"], VFX_RING_DURS, Vector2(cx + 1.48 * px_per_m, floor_y - 0.04 * px_per_m), age)
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_thrust"], VFX_SLASH_DURS, Vector2(cx + 1.632 * px_per_m, floor_y - 0.288 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.78 * px_per_m, floor_y - 0.30 * px_per_m), Vector2(4.8, 1.6), 6, age, seed_val + 97, true)
+
+		"horiz":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_horiz"], VFX_SLASH_DURS, Vector2(cx + 0.76 * px_per_m, floor_y - 0.86 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.00 * px_per_m, floor_y - 0.86 * px_per_m), Vector2(3.6, 1.8), 4, age, seed_val + 113, false)
+
+		"gwen_sweep":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_sweep_persp"], VFX_SLASH_DURS, Vector2(cx + 0.34 * px_per_m, floor_y - 0.72 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.24 * px_per_m, floor_y - 0.74 * px_per_m), Vector2(4.0, 1.4), 4, age, seed_val + 131, false)
+
+		"gwen_snip":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_snip_x"], VFX_SLASH_DURS, Vector2(cx + 1.06 * px_per_m, floor_y - 0.62 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.32 * px_per_m, floor_y - 0.62 * px_per_m), Vector2(3.4, 2.0), 5, age, seed_val + 139, true)
+
+		"gwen_thrust":
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["pixel_ring"], VFX_RING_DURS, Vector2(cx + 1.38 * px_per_m, floor_y - 0.04 * px_per_m), age)
+			_draw_vfx_anim_2d(c, main_rect, fw, eff_flip, pack["slash_thrust"], VFX_SLASH_DURS, Vector2(cx + 1.54 * px_per_m, floor_y - 0.54 * px_per_m), age)
+			_draw_vfx_sparks_2d(c, main_rect, fw, floor_y, eff_flip, pack, theme, Vector2(cx + 1.78 * px_per_m, floor_y - 0.54 * px_per_m), Vector2(5.2, 1.4), 6, age, seed_val + 157, true)
+
+
+func _draw_vfx_tex_2d(c: Control, main_rect: Rect2, fw: float, eff_flip: bool, tex: Texture2D, local_center: Vector2, mod: Color = Color.WHITE) -> void:
+	if tex == null:
+		return
+	var px: float = (fw - local_center.x) if eff_flip else local_center.x
+	var py: float = local_center.y
+	var tw: float = float(tex.get_width())
+	var th: float = float(tex.get_height())
+	var dst := Rect2(
+		main_rect.position.x + (px - tw * 0.5) * zoom_level,
+		main_rect.position.y + (py - th * 0.5) * zoom_level,
+		tw * zoom_level,
+		th * zoom_level
+	)
+	_draw_frame_region(c, tex, dst, Rect2(0, 0, tw, th), eff_flip, mod)
+
+
+func _draw_vfx_anim_2d(c: Control, main_rect: Rect2, fw: float, eff_flip: bool, frames: Array, durs: Array[float], local_center: Vector2, age: float) -> void:
+	if frames.is_empty():
+		return
+	var acc: float = 0.0
+	for i in range(frames.size()):
+		var d: float = durs[mini(i, durs.size() - 1)]
+		acc += d
+		if age < acc:
+			_draw_vfx_tex_2d(c, main_rect, fw, eff_flip, frames[i], local_center, Color.WHITE)
+			return
+
+
+func _draw_vfx_bolt_2d(c: Control, main_rect: Rect2, fw: float, eff_flip: bool, variants: Array, local_center: Vector2, age: float, life: float, fps: float, seed_val: int) -> void:
+	if variants.is_empty() or age >= life:
+		return
+	var step_idx: int = int(floor(age * fps))
+	var v_idx: int = abs(step_idx * 5 + seed_val) % variants.size()
+	var u: float = age / life
+	var alpha: float = 1.0 if u <= 0.72 else (0.75 if u < 0.86 else 0.42)
+	_draw_vfx_tex_2d(c, main_rect, fw, eff_flip, variants[v_idx], local_center, Color(1.0, 1.0, 1.0, alpha))
+
+
+func _draw_vfx_sparks_2d(
+	c: Control, main_rect: Rect2, fw: float, floor_y: float, eff_flip: bool,
+	pack: Dictionary, theme: String, local_origin: Vector2, base_vel_m: Vector2,
+	count: int, age: float, seed_val: int, heavy: bool
+) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var px_per_m: float = 1.0 / 0.0120
+	var pal: Dictionary = PixelAtlasScript.get_palette(theme)
+	var mid_col: Color = pal["mid"]
+
+	for _i in range(count):
+		var roll: float = rng.randf()
+		var kind: String = "streak" if roll < 0.34 else ("cross" if roll < 0.58 else ("diamond" if roll < 0.80 else "ember"))
+		var tex: Texture2D = pack["spark_" + kind]
+		var off_x: float = rng.randf_range(-20.0, 20.0)
+		var off_y: float = rng.randf_range(-18.0, 18.0)
+		var vx: float = (base_vel_m.x * rng.randf_range(0.42, 1.35) + rng.randf_range(-3.2, 3.2)) * px_per_m
+		var vy_up: float = (base_vel_m.y * rng.randf_range(0.42, 1.35) + rng.randf_range(-0.7, 3.6 if heavy else 2.8)) * px_per_m
+		var life: float = rng.randf_range(0.16, 0.38 if heavy else 0.30)
+		var phase: float = rng.randf_range(0.0, TAU)
+		if age >= life:
+			continue
+
+		var g_px: float = (7.5 if kind == "streak" else 12.5) * px_per_m
+		var px_x: float = local_origin.x + off_x + vx * age * (1.0 - minf(0.45, age * 1.1))
+		var px_y: float = local_origin.y + off_y - (vy_up * age - 0.5 * g_px * age * age)
+		if px_y > floor_y - 3.0:
+			px_y = floor_y - 3.0 - absf(px_y - (floor_y - 3.0)) * 0.40
+
+		var u: float = age / life
+		var alpha: float = 1.0 if u < 0.65 else (0.72 if u < 0.85 else 0.38)
+		var pulse: bool = sin(age * 48.0 + phase) > 0.15
+		var mod: Color = Color(1.0, 1.0, 1.0, alpha) if (u < 0.30 or pulse) else Color(mid_col.r, mid_col.g, mid_col.b, alpha)
+		_draw_vfx_tex_2d(c, main_rect, fw, eff_flip, tex, Vector2(px_x, px_y), mod)
 
 
 func _find_entity_stay_tex(ent: Dictionary) -> Texture2D:
@@ -1070,6 +1369,7 @@ func _step_delta(d: int) -> void:
 	var fc: int = _get_effective_frame_count(ent, anim, tex)
 	cur_local_frame = (cur_local_frame + d + fc) % fc
 	anim_accum = float(cur_local_frame)
+	cur_anim_time = _frame_to_anim_time(ent, anim, fc, cur_local_frame) + 0.008
 	_update_timeline_ui()
 	canvas_ctrl.queue_redraw()
 
@@ -1085,6 +1385,7 @@ func _step_to_frame(idx: int) -> void:
 	var fc: int = _get_effective_frame_count(ent, anim, tex)
 	cur_local_frame = clampi(idx, 0, fc - 1)
 	anim_accum = float(cur_local_frame)
+	cur_anim_time = _frame_to_anim_time(ent, anim, fc, cur_local_frame) + 0.008
 	_update_timeline_ui()
 	canvas_ctrl.queue_redraw()
 
@@ -1127,6 +1428,10 @@ func _toggle_overlay(okey: String) -> void:
 		"grid": show_grid = not show_grid
 		"onion": show_onion = not show_onion
 		"compare": show_compare_stay = not show_compare_stay
+		"vfx": show_attack_vfx = not show_attack_vfx
+		"timing":
+			use_real_timing = not use_real_timing
+			cur_anim_time = _frame_to_anim_time(_get_cur_entity(), _get_cur_anim(), maxi(1, int(spin_count_f.value)), cur_local_frame) + 0.008
 	_sync_toolbar_styles()
 	canvas_ctrl.queue_redraw()
 
@@ -1179,6 +1484,8 @@ func _sync_toolbar_styles() -> void:
 		"grid": show_grid,
 		"onion": show_onion,
 		"compare": show_compare_stay,
+		"vfx": show_attack_vfx,
+		"timing": use_real_timing,
 	}
 	for ok in overlay_btns.keys():
 		_style_toggle(overlay_btns[ok], bool(ov_map.get(ok, false)))

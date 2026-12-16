@@ -7,7 +7,11 @@ const BG_DIR  := "res://assets/bg/"
 const TEX_DIR := "res://assets/textures_3d/"
 
 
-static func load_tex(res_path: String) -> Texture2D:
+static func load_tex(res_path: String, force_disk: bool = false) -> Texture2D:
+	if not force_disk and ResourceLoader.exists(res_path):
+		var res: Resource = ResourceLoader.load(res_path)
+		if res is Texture2D:
+			return res
 	var abs_p := ProjectSettings.globalize_path(res_path)
 	var img := Image.new()
 	if img.load(abs_p) != OK:
@@ -165,21 +169,21 @@ static func build_layers(root: Node3D) -> Dictionary:
 	vm_face_mat.emission_texture = vm_front_tex
 	vm_face_mat.emission_energy_multiplier = 0.35
 
+	var vm_box_mesh := BoxMesh.new()
+	vm_box_mesh.size = Vector3(1.05, 1.95, 0.72)
+	var vm_face_mesh := QuadMesh.new()
+	vm_face_mesh.size = Vector2(1.03, 1.93)
 	for vx in [-8.5, 1.2, 11.8, 22.4, 31.5]:
 		var vm_root := Node3D.new()
 		vm_root.position = Vector3(vx, 0.0, -4.3)
 		var box := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(1.05, 1.95, 0.72)
-		box.mesh = bm
+		box.mesh = vm_box_mesh
 		box.material_override = vm_body_mat
 		box.position.y = 0.975
 		vm_root.add_child(box)
 		# Front textured face quad cleanly mapped to front (+Z) of the 3D box!
 		var face := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(1.03, 1.93)
-		face.mesh = qm
+		face.mesh = vm_face_mesh
 		face.material_override = vm_face_mat
 		face.position = Vector3(0.0, 0.975, 0.365)
 		vm_root.add_child(face)
@@ -199,50 +203,50 @@ static func build_layers(root: Node3D) -> Dictionary:
 	rail_mat.albedo_color = Color(0.84, 0.87, 0.92)
 	rail_mat.roughness = 0.45
 
+	var pole_mesh := CylinderMesh.new()
+	pole_mesh.top_radius = 0.07; pole_mesh.bottom_radius = 0.09; pole_mesh.height = 4.6
+	var arm_mesh := BoxMesh.new(); arm_mesh.size = Vector3(0.10, 0.09, 1.25)
+	var bulb_mesh := BoxMesh.new(); bulb_mesh.size = Vector3(0.28, 0.14, 0.46)
 	for sx in [-12.0, -2.0, 8.0, 18.0, 28.0, 38.0]:
 		var lamp_root := Node3D.new()
 		lamp_root.position = Vector3(sx, 0.0, -3.5)
 		var pole := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.07; cm.bottom_radius = 0.09; cm.height = 4.6
-		pole.mesh = cm; pole.material_override = pole_mat; pole.position.y = 2.3
+		pole.mesh = pole_mesh; pole.material_override = pole_mat; pole.position.y = 2.3
 		lamp_root.add_child(pole)
 		var arm := MeshInstance3D.new()
-		var am := BoxMesh.new(); am.size = Vector3(0.10, 0.09, 1.25)
-		arm.mesh = am; arm.material_override = pole_mat; arm.position = Vector3(0.0, 4.5, 0.55)
+		arm.mesh = arm_mesh; arm.material_override = pole_mat; arm.position = Vector3(0.0, 4.5, 0.55)
 		lamp_root.add_child(arm)
 		var bulb := MeshInstance3D.new()
-		var lm := BoxMesh.new(); lm.size = Vector3(0.28, 0.14, 0.46)
-		bulb.mesh = lm; bulb.material_override = lamp_mat; bulb.position = Vector3(0.0, 4.42, 1.05)
+		bulb.mesh = bulb_mesh; bulb.material_override = lamp_mat; bulb.position = Vector3(0.0, 4.42, 1.05)
 		lamp_root.add_child(bulb)
 		layer_props_3d.add_child(lamp_root)
 
 	# 3D Sidewalk Guardrail segments along curb edge (Z = -2.75)
+	var rail_mesh := BoxMesh.new(); rail_mesh.size = Vector3(3.6, 0.07, 0.07)
+	var post_mesh := CylinderMesh.new(); post_mesh.top_radius = 0.04; post_mesh.bottom_radius = 0.04; post_mesh.height = 0.78
 	for rx in [-10.0, -4.0, 4.0, 10.0, 16.0, 24.0, 30.0]:
 		var rail := MeshInstance3D.new()
-		var rm := BoxMesh.new(); rm.size = Vector3(3.6, 0.07, 0.07)
-		rail.mesh = rm; rail.material_override = rail_mat; rail.position = Vector3(rx, 0.72, -2.75)
+		rail.mesh = rail_mesh; rail.material_override = rail_mat; rail.position = Vector3(rx, 0.72, -2.75)
 		layer_props_3d.add_child(rail)
 		for px_off in [-1.6, 0.0, 1.6]:
 			var post := MeshInstance3D.new()
-			var pm := CylinderMesh.new(); pm.top_radius = 0.04; pm.bottom_radius = 0.04; pm.height = 0.78
-			post.mesh = pm; post.material_override = rail_mat; post.position = Vector3(rx + px_off, 0.39, -2.75)
+			post.mesh = post_mesh; post.material_override = rail_mat; post.position = Vector3(rx + px_off, 0.39, -2.75)
 			layer_props_3d.add_child(post)
 
 	# 5d. Real 3D Foreground Parallax Props (Traffic Cones & Street Sign Posts at Z = +3.65, passing IN FRONT of player!)
 	var cone_mat := StandardMaterial3D.new()
 	cone_mat.albedo_color = Color(0.96, 0.34, 0.14)
 	cone_mat.roughness = 0.55
+	var cone_mesh := CylinderMesh.new(); cone_mesh.top_radius = 0.05; cone_mesh.bottom_radius = 0.24; cone_mesh.height = 0.72
+	var band_mesh := CylinderMesh.new(); band_mesh.top_radius = 0.12; band_mesh.bottom_radius = 0.16; band_mesh.height = 0.16
 	for fx in [-6.5, 5.5, 16.5, 27.5]:
 		var cone := MeshInstance3D.new()
-		var cnm := CylinderMesh.new(); cnm.top_radius = 0.05; cnm.bottom_radius = 0.24; cnm.height = 0.72
-		cone.mesh = cnm; cone.material_override = cone_mat
+		cone.mesh = cone_mesh; cone.material_override = cone_mat
 		cone.position = Vector3(fx, 0.36, 3.65)
 		layer_props_3d.add_child(cone)
 		# Crisp white reflective stripe band
 		var band := MeshInstance3D.new()
-		var bm := CylinderMesh.new(); bm.top_radius = 0.12; bm.bottom_radius = 0.16; bm.height = 0.16
-		band.mesh = bm; band.material_override = rail_mat
+		band.mesh = band_mesh; band.material_override = rail_mat
 		band.position = Vector3(fx, 0.42, 3.65)
 		layer_props_3d.add_child(band)
 

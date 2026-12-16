@@ -24,11 +24,30 @@ var hud_party_lbl: Label
 var hud_fever_banner: Label
 var popup_root: Control
 var popups: Array[Dictionary] = []
+var _last_portrait_key: String = ""
+var _last_accent_id: String = ""
+
+# Fighting-Game Style Combo HUD Widget (Top-Right under ESC button)
+var combo_panel: PanelContainer
+var combo_rank_lbl: Label
+var combo_max_lbl: Label
+var combo_num_lbl: Label
+var combo_hits_tag: Label
+var combo_timer_bar: ProgressBar
+var combo_dmg_lbl: Label
+var combo_callout_lbl: Label
+var combo_hint_lbl: Label
+var _combo_pop_tween: Tween
+var _combo_panel_tween: Tween
+var _combo_hide_timer: float = 0.0
+var _combo_accent_col: Color = Color(0.76, 0.94, 1.0)
+var _combo_is_broken_state: bool = false
 
 
 func build() -> void:
 
 	popup_root = Control.new()
+	popup_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	popup_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(popup_root)
 
@@ -130,11 +149,14 @@ func build() -> void:
 	hud_party_lbl.modulate = Color(0.76, 0.86, 1.0)
 	vb.add_child(hud_party_lbl)
 
-	# Top-Right: Minimal [ESC] Menu Pill Button (replaces cluttered debug text block!)
+	# Top-Right: Minimal [ESC] Menu Pill Button (anchored top-right for any viewport aspect ratio)
 	hud_menu_btn = Button.new()
 	hud_menu_btn.text = "[ESC] 選單 / 設定"
-	hud_menu_btn.position = Vector2(1118, 14)
-	hud_menu_btn.size = Vector2(148, 34)
+	hud_menu_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	hud_menu_btn.offset_left = -162.0
+	hud_menu_btn.offset_top = 14.0
+	hud_menu_btn.offset_right = -14.0
+	hud_menu_btn.offset_bottom = 48.0
 	hud_menu_btn.z_index = 12
 	hud_menu_btn.focus_mode = Control.FOCUS_NONE
 	hud_menu_btn.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -143,13 +165,242 @@ func build() -> void:
 	hud_menu_btn.pressed.connect(func() -> void: stage._set_esc_menu_open(not stage.esc_menu_open))
 	add_child(hud_menu_btn)
 
-	# Center-Top Overdrive Banner
+	# Center-Top Overdrive Banner (anchored top-wide centered)
 	hud_fever_banner = Label.new()
-	hud_fever_banner.position = Vector2(280, 24)
+	hud_fever_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	hud_fever_banner.offset_top = 20.0
+	hud_fever_banner.offset_bottom = 52.0
+	hud_fever_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud_fever_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_fever_banner.add_theme_font_size_override("font_size", 22)
 	hud_fever_banner.modulate = Color(1.0, 0.92, 0.32)
 	hud_fever_banner.visible = false
 	add_child(hud_fever_banner)
+
+	_build_combo_widget()
+
+
+func _build_combo_widget() -> void:
+	combo_panel = PanelContainer.new()
+	combo_panel.name = "ComboWidget"
+	combo_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	combo_panel.offset_left = -292.0
+	combo_panel.offset_top = 60.0
+	combo_panel.offset_right = -14.0
+	combo_panel.offset_bottom = 250.0
+	combo_panel.z_index = 11
+	combo_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combo_panel.visible = false
+
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.05, 0.07, 0.13, 0.86)
+	st.border_color = Color(0.42, 0.90, 1.0, 0.95)
+	st.border_width_left = 4
+	st.border_width_top = 1
+	st.border_width_right = 2
+	st.border_width_bottom = 2
+	st.set_corner_radius_all(8)
+	st.set_content_margin_all(10)
+	combo_panel.add_theme_stylebox_override("panel", st)
+	add_child(combo_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combo_panel.add_child(vb)
+
+	# Row 1: Max Combo badge (left) + Fighting Rank Title (right)
+	var top_row := HBoxContainer.new()
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(top_row)
+
+	combo_max_lbl = Label.new()
+	combo_max_lbl.text = "MAX 0"
+	combo_max_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	combo_max_lbl.add_theme_font_size_override("font_size", 11)
+	combo_max_lbl.add_theme_color_override("font_color", Color(0.66, 0.78, 0.94))
+	combo_max_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(combo_max_lbl)
+
+	combo_rank_lbl = Label.new()
+	combo_rank_lbl.text = "C · GOOD"
+	combo_rank_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combo_rank_lbl.add_theme_font_size_override("font_size", 15)
+	combo_rank_lbl.add_theme_color_override("font_color", Color(0.76, 0.94, 1.0))
+	combo_rank_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.08, 1.0))
+	combo_rank_lbl.add_theme_constant_override("outline_size", 4)
+	combo_rank_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(combo_rank_lbl)
+
+	# Row 2: Giant Pop-Out Hit Counter + "HITS"
+	var num_row := HBoxContainer.new()
+	num_row.alignment = BoxContainer.ALIGNMENT_END
+	num_row.add_theme_constant_override("separation", 8)
+	num_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(num_row)
+
+	combo_num_lbl = Label.new()
+	combo_num_lbl.text = "0"
+	combo_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combo_num_lbl.add_theme_font_size_override("font_size", 44)
+	combo_num_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.78))
+	combo_num_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.10, 1.0))
+	combo_num_lbl.add_theme_constant_override("outline_size", 6)
+	combo_num_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	num_row.add_child(combo_num_lbl)
+
+	combo_hits_tag = Label.new()
+	combo_hits_tag.text = "HITS!"
+	combo_hits_tag.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	combo_hits_tag.add_theme_font_size_override("font_size", 17)
+	combo_hits_tag.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
+	combo_hits_tag.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.08, 1.0))
+	combo_hits_tag.add_theme_constant_override("outline_size", 4)
+	combo_hits_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	num_row.add_child(combo_hits_tag)
+
+	# Row 3: Combo Decay Gauge Bar
+	combo_timer_bar = StageUiKit.make_gauge_bar(Vector2(0, 8), Color(0.32, 0.92, 1.0))
+	combo_timer_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	combo_timer_bar.max_value = 100.0
+	combo_timer_bar.value = 100.0
+	combo_timer_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(combo_timer_bar)
+
+	# Row 4: Total Damage + Combo Multiplier
+	combo_dmg_lbl = Label.new()
+	combo_dmg_lbl.text = "DMG 0  ·  ATK ×1.00"
+	combo_dmg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combo_dmg_lbl.add_theme_font_size_override("font_size", 12)
+	combo_dmg_lbl.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	combo_dmg_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(combo_dmg_lbl)
+
+	# Row 5: Action Callout Badge (COUNTER / TAG ASSIST / REVERSAL / FINISHER / BROKEN)
+	combo_callout_lbl = Label.new()
+	combo_callout_lbl.text = ""
+	combo_callout_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combo_callout_lbl.add_theme_font_size_override("font_size", 13)
+	combo_callout_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.34))
+	combo_callout_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.08, 1.0))
+	combo_callout_lbl.add_theme_constant_override("outline_size", 3)
+	combo_callout_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(combo_callout_lbl)
+
+	# Row 6: Compact Combo Route Hint
+	combo_hint_lbl = Label.new()
+	combo_hint_lbl.text = "J/左鍵 連斬  ·  Q/E 援護續連"
+	combo_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combo_hint_lbl.add_theme_font_size_override("font_size", 11)
+	combo_hint_lbl.add_theme_color_override("font_color", Color(0.62, 0.74, 0.88))
+	combo_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(combo_hint_lbl)
+
+
+func reset_combo_ui() -> void:
+	_combo_hide_timer = 0.0
+	_combo_is_broken_state = false
+	if _combo_pop_tween != null and _combo_pop_tween.is_valid():
+		_combo_pop_tween.kill()
+	if _combo_panel_tween != null and _combo_panel_tween.is_valid():
+		_combo_panel_tween.kill()
+	if combo_panel != null:
+		combo_panel.visible = false
+		combo_panel.modulate = Color.WHITE
+
+
+func on_combo_hit(hits: int, total_dmg: float, max_hits: int, rank: Dictionary, callout: String, ranked_up: bool) -> void:
+	if combo_panel == null:
+		return
+	_combo_hide_timer = 0.0
+	_combo_is_broken_state = false
+	var rcol: Color = rank["col"]
+	_combo_accent_col = rcol
+
+	var was_hidden: bool = not combo_panel.visible
+	combo_panel.visible = true
+	combo_panel.modulate = Color.WHITE
+
+	combo_num_lbl.text = "%d" % hits
+	combo_hits_tag.text = "HIT!" if hits == 1 else "HITS!"
+	combo_rank_lbl.text = "%s · %s" % [String(rank["code"]), String(rank["name"])]
+	combo_rank_lbl.add_theme_color_override("font_color", rcol)
+	combo_num_lbl.add_theme_color_override("font_color", rcol.lightened(0.35))
+	combo_max_lbl.text = "MAX %d" % max_hits
+	combo_dmg_lbl.text = "TOTAL DMG %d  ·  ATK ×%.2f" % [int(round(total_dmg)), float(rank["mult"])]
+	combo_callout_lbl.text = ("★ " + callout) if callout != "" else ""
+	combo_callout_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.35) if callout.begins_with("COUNTER") else rcol.lightened(0.25))
+	combo_hint_lbl.text = "J/左鍵 連斬  ·  Q/E 援護續連"
+
+	var pst: StyleBoxFlat = combo_panel.get_theme_stylebox("panel")
+	if pst != null:
+		pst.border_color = rcol
+	var fst: StyleBoxFlat = combo_timer_bar.get_theme_stylebox("fill")
+	if fst != null:
+		fst.bg_color = rcol
+	combo_timer_bar.value = 100.0
+
+	# Overshoot pop tween on hit counter (runs cleanly on real frames even during hit-stop)
+	combo_num_lbl.pivot_offset = combo_num_lbl.size * 0.5
+	if _combo_pop_tween != null and _combo_pop_tween.is_valid():
+		_combo_pop_tween.kill()
+	var peak_sc: float = 1.52 if ranked_up else 1.34
+	combo_num_lbl.scale = Vector2(peak_sc, peak_sc)
+	_combo_pop_tween = create_tween()
+	_combo_pop_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_combo_pop_tween.tween_property(combo_num_lbl, "scale", Vector2.ONE, 0.16)
+
+	if was_hidden or ranked_up:
+		if _combo_panel_tween != null and _combo_panel_tween.is_valid():
+			_combo_panel_tween.kill()
+		combo_panel.pivot_offset = combo_panel.size * 0.5
+		combo_panel.scale = Vector2(1.10, 1.10) if ranked_up else Vector2(1.06, 0.94)
+		_combo_panel_tween = create_tween()
+		_combo_panel_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_combo_panel_tween.tween_property(combo_panel, "scale", Vector2.ONE, 0.18)
+
+
+func on_combo_end(broken: bool, final_hits: int, final_dmg: float, max_hits: int) -> void:
+	if combo_panel == null or not combo_panel.visible:
+		return
+	_combo_is_broken_state = broken
+	_combo_hide_timer = 1.05 if broken else 0.85
+	combo_timer_bar.value = 0.0
+	combo_max_lbl.text = "MAX %d" % max_hits
+	combo_dmg_lbl.text = "FINAL %d HITS  ·  DMG %d" % [final_hits, int(round(final_dmg))]
+	if broken:
+		var break_col := Color(1.0, 0.34, 0.42)
+		combo_callout_lbl.text = "✕ COMBO BROKEN!"
+		combo_callout_lbl.add_theme_color_override("font_color", break_col)
+		combo_hint_lbl.text = "受擊可按任意移動 / 跳 / 攻擊取消反打!"
+		var pst: StyleBoxFlat = combo_panel.get_theme_stylebox("panel")
+		if pst != null:
+			pst.border_color = break_col
+	else:
+		combo_callout_lbl.text = "COMBO FINISH!"
+		combo_callout_lbl.add_theme_color_override("font_color", Color(0.75, 0.92, 1.0))
+
+
+func update_combo_bar(delta: float, active_hits: int, cur_timer: float, max_timer: float) -> void:
+	if combo_panel == null or not combo_panel.visible:
+		return
+	if active_hits > 0:
+		var ratio: float = clampf(cur_timer / maxf(0.01, max_timer), 0.0, 1.0)
+		combo_timer_bar.value = ratio * 100.0
+		var fst: StyleBoxFlat = combo_timer_bar.get_theme_stylebox("fill")
+		if fst != null:
+			if ratio < 0.30:
+				var pulse_warn: bool = (int(floor(cur_timer * 14.0)) % 2) == 0
+				fst.bg_color = Color(1.0, 0.32, 0.34) if pulse_warn else Color(1.0, 0.68, 0.24)
+			else:
+				fst.bg_color = _combo_accent_col
+	elif _combo_hide_timer > 0.0:
+		_combo_hide_timer = maxf(0.0, _combo_hide_timer - delta)
+		if _combo_hide_timer <= 0.35:
+			combo_panel.modulate.a = clampf(_combo_hide_timer / 0.35, 0.0, 1.0)
+		if _combo_hide_timer <= 0.0:
+			combo_panel.visible = false
+			combo_panel.modulate = Color.WHITE
 
 
 func spawn_popup(world_pos: Vector3, text: String, col: Color) -> void:
@@ -171,6 +422,10 @@ func update_popups(delta: float) -> void:
 		if pop["t"] >= pop["life"]:
 			lbl.queue_free(); popups.remove_at(i); continue
 		pop["wpos"].y += 0.95 * delta
+		if stage.camera.is_position_behind(pop["wpos"]):
+			lbl.visible = false
+			continue
+		lbl.visible = true
 		var s_pos := stage.camera.unproject_position(pop["wpos"]) * float(stage.render_scale())
 		lbl.position = s_pos - Vector2(lbl.size.x * 0.5, 0.0)
 		lbl.modulate.a = clampf(1.0 - pow(pop["t"] / pop["life"], 2.0), 0.0, 1.0)
@@ -178,35 +433,42 @@ func update_popups(delta: float) -> void:
 
 func update_hud() -> void:
 	var ch := stage.party[stage.active_idx]
-	var is_ol_port: bool = (String(ch["id"]) == "ol")
+	var cid: String = String(ch["id"])
+	var is_ol_port: bool = (cid == "ol")
 	var is_broken: bool = bool(ch["broken"])
 	var use_ol_rig: bool = (is_ol_port and not is_broken and hud_portrait_rig != null and hud_portrait_rig.has_animation("idle"))
-	if hud_portrait_rig != null:
-		hud_portrait_rig.visible = use_ol_rig
-	hud_portrait.visible = not use_ol_rig
-	if not use_ol_rig:
-		var pkey: String = String(ch["id"]) + ("_broken" if is_broken else "_normal")
-		hud_portrait.texture = stage.portrait_tex.get(pkey, null)
-		hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
-	if is_ol_port:
-		hud_portrait_bg.position = Vector2(12, 316)
-		hud_portrait_bg.size = Vector2(264, 390)
-		hud_portrait.position = Vector2(-24, 148)
-		hud_portrait.size = Vector2(360, 620)
+	var portrait_sig: String = "%s|%s|%s" % [cid, str(is_broken), str(use_ol_rig)]
+	if portrait_sig != _last_portrait_key:
+		_last_portrait_key = portrait_sig
 		if hud_portrait_rig != null:
-			hud_portrait_rig.position = Vector2(-24, 148)
-			hud_portrait_rig.size = Vector2(360, 620)
-	else:
-		hud_portrait_bg.position = Vector2(12, 412)
-		hud_portrait_bg.size = Vector2(152, 152)
-		hud_portrait.position = Vector2(20, 420)
-		hud_portrait.size = Vector2(136, 136)
-	var pbg_st: StyleBoxFlat = hud_portrait_bg.get_theme_stylebox("panel")
-	if pbg_st != null:
-		pbg_st.border_color = ch["accent"]
-	var panel_st: StyleBoxFlat = hud_bottom_panel.get_theme_stylebox("panel")
-	if panel_st != null:
-		panel_st.border_color = ch["accent"]
+			hud_portrait_rig.visible = use_ol_rig
+		hud_portrait.visible = not use_ol_rig
+		if not use_ol_rig:
+			var pkey: String = cid + ("_broken" if is_broken else "_normal")
+			hud_portrait.texture = stage.portrait_tex.get(pkey, null)
+			hud_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if is_ol_port else CanvasItem.TEXTURE_FILTER_NEAREST
+		if is_ol_port:
+			hud_portrait_bg.position = Vector2(12, 316)
+			hud_portrait_bg.size = Vector2(264, 390)
+			hud_portrait.position = Vector2(-24, 148)
+			hud_portrait.size = Vector2(360, 620)
+			if hud_portrait_rig != null:
+				hud_portrait_rig.position = Vector2(-24, 148)
+				hud_portrait_rig.size = Vector2(360, 620)
+		else:
+			hud_portrait_bg.position = Vector2(12, 412)
+			hud_portrait_bg.size = Vector2(152, 152)
+			hud_portrait.position = Vector2(20, 420)
+			hud_portrait.size = Vector2(136, 136)
+
+	if cid != _last_accent_id:
+		_last_accent_id = cid
+		var pbg_st: StyleBoxFlat = hud_portrait_bg.get_theme_stylebox("panel")
+		if pbg_st != null:
+			pbg_st.border_color = ch["accent"]
+		var panel_st: StyleBoxFlat = hud_bottom_panel.get_theme_stylebox("panel")
+		if panel_st != null:
+			panel_st.border_color = ch["accent"]
 
 	var shield_txt: String = "(破衣)" if is_broken else "(正常)"
 	hud_name_lbl.text = "%s  %s" % [ch["name"], shield_txt]

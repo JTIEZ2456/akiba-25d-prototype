@@ -12,6 +12,7 @@ var esc_tab_btns: Array[Button] = []
 var esc_tab_pages: Array[Control] = []
 var esc_layer_btns: Dictionary = {}
 var esc_cam_btn: Button
+var esc_sfx_btn: Button
 var esc_armed_btn: Button
 var esc_broken_btn: Button
 var esc_scale_lbl: Label
@@ -20,14 +21,17 @@ var esc_scale_lbl: Label
 ## 需在加入場景樹（加到 StageHud 之下）之後呼叫
 func build() -> void:
 	color = Color(0.03, 0.04, 0.08, 0.64)
-	position = Vector2.ZERO
-	size = Vector2(1280, 720)
+	set_anchors_preset(Control.PRESET_FULL_RECT)
 	z_index = 40
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 
-	var modal := StageUiKit.make_panel(Vector2(300, 110), Vector2(680, 500), Color(0.38, 0.88, 1.0, 0.92))
-	modal.size = Vector2(680, 500)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
+	var modal := StageUiKit.make_panel(Vector2.ZERO, Vector2(680, 500), Color(0.38, 0.88, 1.0, 0.92))
 	modal.z_index = 45
 	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	var m_st: StyleBoxFlat = modal.get_theme_stylebox("panel")
@@ -35,7 +39,7 @@ func build() -> void:
 		m_st.bg_color = Color(0.06, 0.08, 0.14, 0.96)
 		m_st.set_corner_radius_all(10)
 		m_st.set_content_margin_all(18)
-	add_child(modal)
+	center.add_child(modal)
 
 	var root_vb := VBoxContainer.new()
 	root_vb.add_theme_constant_override("separation", 12)
@@ -122,11 +126,20 @@ func build() -> void:
 		layer_grid.add_child(btn)
 		esc_layer_btns[lkey] = {"btn": btn, "label": String(ld["label"])}
 
-	page_layers.add_child(StageUiKit.make_section_label("鏡頭投影設定"))
+	page_layers.add_child(StageUiKit.make_section_label("鏡頭投影與音效設定"))
+	var cam_sfx_row := HBoxContainer.new()
+	cam_sfx_row.add_theme_constant_override("separation", 10)
+	page_layers.add_child(cam_sfx_row)
+
 	esc_cam_btn = StageUiKit.make_menu_btn("[6] 鏡頭模式：3D 透視", Vector2(0, 38))
 	esc_cam_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	esc_cam_btn.pressed.connect(stage._toggle_camera_projection)
-	page_layers.add_child(esc_cam_btn)
+	cam_sfx_row.add_child(esc_cam_btn)
+
+	esc_sfx_btn = StageUiKit.make_menu_btn("[M] 戰鬥音效：開", Vector2(0, 38))
+	esc_sfx_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	esc_sfx_btn.pressed.connect(stage._toggle_sfx)
+	cam_sfx_row.add_child(esc_sfx_btn)
 
 	# === TAB 1: 角色與測試 ===
 	var page_char := VBoxContainer.new()
@@ -215,8 +228,9 @@ func build() -> void:
 		["WASD / 方向鍵", "走路（MOVE）"],
 		["連按兩下移動鍵", "疾跑（RUN，按住持續跑）"],
 		["Space", "跳躍"],
-		["J / 滑鼠左鍵", "攻擊（三連斬）"],
-		["Q / E", "切換角色（援護進場）"],
+		["J / 滑鼠左鍵", "攻擊（三連斬 / 疊加連段）"],
+		["Q / E", "切換角色（援護進場續連）"],
+		["受擊取消", "受擊時按任意移動/跳/攻擊/切角可立即取消"],
 	]:
 		left_col.add_child(StageUiKit.make_keybind_row(pair[0], pair[1]))
 
@@ -233,7 +247,7 @@ func build() -> void:
 		["1 ～ 5 / 6", "背景圖層 / 鏡頭切換"],
 		["- / =", "調整角色顯示比例（像素完美模式下停用）"],
 		["T / B / R", "測試受擊 / 重載圖 / 重置"],
-		["H", "隱藏 / 顯示右上選單鈕"],
+		["M / H", "戰鬥音效開關 / 隱藏右上鈕"],
 	]:
 		right_col.add_child(StageUiKit.make_keybind_row(pair2[0], pair2[1]))
 
@@ -309,6 +323,10 @@ func sync_controls() -> void:
 	if esc_cam_btn != null:
 		esc_cam_btn.text = "[6] 鏡頭投影：%s" % ("正交 (Orthographic)" if stage.cam_is_ortho else "3D 透視 (Perspective)")
 		StageUiKit.style_toggle_btn(esc_cam_btn, not stage.cam_is_ortho, Color(0.14, 0.28, 0.46, 0.95), Color(0.42, 0.78, 1.0, 0.95))
+
+	if esc_sfx_btn != null and stage.sfx != null:
+		esc_sfx_btn.text = "[M] 戰鬥音效：%s" % ("開" if stage.sfx.enabled else "關")
+		StageUiKit.style_toggle_btn(esc_sfx_btn, stage.sfx.enabled, Color(0.14, 0.36, 0.32, 0.95), Color(0.38, 0.92, 0.76, 0.95))
 
 	if esc_armed_btn != null:
 		esc_armed_btn.text = "[V] OL 持武：%s" % ("扛巨剪" if stage.ol_armed else "徒手")

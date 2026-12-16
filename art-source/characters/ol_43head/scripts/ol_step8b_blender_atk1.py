@@ -27,7 +27,7 @@ from ol_43head_rig_common import (
     FLAT_FOOT_WORLD_DEG, LOCAL_GRIP_D, LOCAL_GRIP_C,
     px_to_xz, side_px_to_xz, make_tex_mat, make_solid_emit_mat, import_part_obj,
     scale_and_shift_mesh, solve_ik_2bone_xz, bind_2bone_arm, bind_leg,
-    verify_asset_contract_gate,
+    verify_asset_contract_gate, make_3d_steel_mat, sculpt_slender_scissor_blade, create_scifi_pivot_hub,
 )
 
 # 8-Frame Keyframe Table (with natural hair follow-through `hair_pitch_deg`):
@@ -234,8 +234,8 @@ def build_and_render_view(vname):
     stay_mesh_dir  = os.path.join(WORK_DIR, "meshes", vname)
     side_mesh_dir  = os.path.join(SIDE_DIR, "meshes", vname)
 
-    mat_sc_c = make_tex_mat("Mat_Scissor_C", os.path.join(WORK_DIR, "scissors", "Scissor_Blade_C_tex.png"))
-    mat_sc_d = make_tex_mat("Mat_Scissor_D", os.path.join(WORK_DIR, "scissors", "Scissor_Blade_D_tex.png"))
+    mat_sc_c = make_3d_steel_mat(f"Mat_ScissorD1_C_{vname}", os.path.join(WORK_DIR, "scissors", "Scissor_Blade_C_tex_d1.png"), sign)
+    mat_sc_d = make_3d_steel_mat(f"Mat_ScissorD1_D_{vname}", os.path.join(WORK_DIR, "scissors", "Scissor_Blade_D_tex_d1.png"), sign)
 
     mat_skin_near  = make_solid_emit_mat("Mat_Skin_Near", (0.95, 0.74, 0.65, 1.0))
     mat_skin_shd   = make_solid_emit_mat("Mat_Skin_Shd",  (0.76, 0.54, 0.48, 1.0))
@@ -349,11 +349,13 @@ def build_and_render_view(vname):
     an_far_rest  = (kn_far_rest[0]   + d_ka.x, kn_far_rest[1]   + d_ka.y)
     ft_far_rest  = (an_far_rest[0]   + d_af.x, an_far_rest[1]   + d_af.y)
 
-    # 4. Load Real 3D Giant Scissors
+    # 4. Load Real 3D Giant Scissors + D1 Slender Sculpt & CNC Pivot Hub
     sc_dir = os.path.join(WORK_DIR, "meshes", "scissors")
     sc_c = import_part_obj(os.path.join(sc_dir, "Scissor_Blade_C.obj"), "Scissor_Blade_C", col, [mat_sc_c], "Scissor_Blade_C")
     sc_d = import_part_obj(os.path.join(sc_dir, "Scissor_Blade_D.obj"), "Scissor_Blade_D", col, [mat_sc_d], "Scissor_Blade_D")
-    sc_p = create_hex_pivot_cap("Scissor_Pivot", col, mat_steel, mat_purple)
+    sculpt_slender_scissor_blade(sc_c, width_scale=0.60, len_scale=1.12)
+    sculpt_slender_scissor_blade(sc_d, width_scale=0.60, len_scale=1.12)
+    sc_p = create_scifi_pivot_hub("Scissor_Pivot", col)
     if flip:
         for sobj in (sc_c, sc_d):
             for v in sobj.data.vertices:
@@ -362,7 +364,7 @@ def build_and_render_view(vname):
 
     sc_root = bpy.data.objects.new("Scissor_Root", None)
     col.objects.link(sc_root)
-    for sobj, y_off in ((sc_d, -0.008), (sc_c, +0.008), (sc_p, -0.012)):
+    for sobj, y_off in ((sc_d, -0.008), (sc_c, +0.008), (sc_p, 0.0)):
         sobj.parent = sc_root
         sobj.location = (0.0, y_off, 0.0)
 
@@ -489,7 +491,7 @@ def build_and_render_view(vname):
     mesh_objs = [o for o in col.objects if o.type == "MESH"]
     orig_mats = {o.name: list(o.data.materials) for o in mesh_objs}
 
-    out_dir = os.path.join(WORK_DIR, "renders_4x_atk1", f"atk1_{vname}")
+    out_dir = os.path.join(WORK_DIR, "renders_4x_atk1_d1", f"atk1_{vname}")
     os.makedirs(out_dir, exist_ok=True)
 
     pb = arm_obj.pose.bones

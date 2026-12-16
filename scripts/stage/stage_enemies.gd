@@ -4,10 +4,24 @@ class_name StageEnemies
 ## 三屬性測試敵人（生成、AI、頭頂標籤）與閃光彈投射物 — 自 akiba_stage_01.gd 拆出。
 
 const Roster = preload("res://scripts/character_roster.gd")
+const ENEMY_PIXEL_SIZE := AkibaStage.WORLD_PX * 2.0  # 0.024 (2x integer multiple of WORLD_PX -> crisp pixel-perfect)
+const MELEE_WINDUP_DUR := 0.36
+const RANGED_WINDUP_DUR := 0.28
 
 var stage: AkibaStage
 var enemies: Array[Dictionary] = []
 var projectiles: Array[Dictionary] = []
+var _proj_mesh: SphereMesh
+var _proj_mat: StandardMaterial3D
+
+
+func _ready() -> void:
+	_proj_mesh = SphereMesh.new()
+	_proj_mesh.radius = 0.18
+	_proj_mesh.height = 0.36
+	_proj_mat = StandardMaterial3D.new()
+	_proj_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_proj_mat.albedo_color = Color(1.0, 0.95, 0.45)
 
 
 func spawn_stage_enemies() -> void:
@@ -30,7 +44,7 @@ func spawn_stage_enemies() -> void:
 
 		var spr := Sprite3D.new()
 		spr.texture = stage.enemy_sheets[sp_info["type"]]
-		spr.pixel_size = 0.030
+		spr.pixel_size = ENEMY_PIXEL_SIZE
 		spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		spr.shaded = false
 		spr.transparent = true
@@ -39,7 +53,7 @@ func spawn_stage_enemies() -> void:
 		spr.centered = true
 		spr.region_enabled = true
 		spr.region_rect = Rect2(0, 0, 64, 64)
-		spr.position = Vector3(0.0, 30.0 * 0.030, 0.0)
+		spr.position = Vector3(0.0, 30.0 * ENEMY_PIXEL_SIZE, 0.0)
 		spr.flip_h = true
 		root.add_child(spr)
 
@@ -66,7 +80,7 @@ func spawn_stage_enemies() -> void:
 			"root": root, "sprite": spr, "label": lbl,
 			"type": sp_info["type"], "name": sp_info["name"], "attr": sp_info["attr"],
 			"hp": sp_info["hp"], "max_hp": sp_info["hp"], "range": sp_info["range"],
-			"atk_cd": randf_range(1.2, 2.2), "hurt_t": 0.0, "atk_anim_t": 0.0,
+			"atk_cd": randf_range(1.2, 2.2), "hurt_t": 0.0, "windup_t": 0.0, "atk_anim_t": 0.0,
 			"anim_t": randf_range(0.0, 3.0), "vel_x": 0.0, "alive": true,
 		}
 		refresh_enemy_label(e_dict)
@@ -89,61 +103,89 @@ func update_enemies(delta: float) -> void:
 		var spr: Sprite3D = e["sprite"]
 		var ep := root.position
 
-		if e["hurt_t"] > 0.0:
-			e["hurt_t"] -= delta
-			ep.x = clampf(ep.x + e["vel_x"] * delta, AkibaStage.LANE_MIN_X, AkibaStage.LANE_MAX_X)
-			e["vel_x"] = lerpf(e["vel_x"], 0.0, minf(1.0, delta * 9.0))
+		if float(e["hurt_t"]) > 0.0:
+			e["hurt_t"] = float(e["hurt_t"]) - delta
+			e["windup_t"] = 0.0  # Getting hit interrupts attack telegraph!
+			ep.x = clampf(ep.x + float(e["vel_x"]) * delta, AkibaStage.LANE_MIN_X, AkibaStage.LANE_MAX_X)
+			e["vel_x"] = lerpf(float(e["vel_x"]), 0.0, minf(1.0, delta * 9.0))
 			root.position = ep
+			spr.position.x = snappedf(ep.x, AkibaStage.WORLD_PX) - ep.x
 			spr.region_rect = Rect2(5 * 64, 0, 64, 64)
-			spr.modulate = Color(1.6, 1.4, 1.5, 1.0)
+			var shock_tick: bool = (int(floor(float(e["hurt_t"]) * 24.0)) % 2) == 0
+			spr.modulate = Color(1.45, 1.85, 2.10, 1.0) if shock_tick else Color(1.75, 1.25, 1.95, 1.0)
 			continue
-		spr.modulate = Color.WHITE
 
 		var dx := pp.x - ep.x
 		var dz := pp.z - ep.z
 		var dist := Vector2(dx, dz).length()
 		spr.flip_h = (dx < 0.0)
+		spr.position.x = snappedf(ep.x, AkibaStage.WORLD_PX) - ep.x
 
-		if e["atk_anim_t"] > 0.0:
-			e["atk_anim_t"] -= delta
+		# Attack telegraph windup: flash warning amber so player can jump / dash / interrupt!
+		if float(e["windup_t"]) > 0.0:
+			e["windup_t"] = float(e["windup_t"]) - delta
+			var warn_blink: bool = (int(floor(float(e["windup_t"]) * 20.0)) % 2) == 0
+			spr.modulate = Color(1.85, 0.72, 0.36, 1.0) if warn_blink else Color(1.35, 1.15, 0.65, 1.0)
+			spr.region_rect = Rect2(0, 0, 64, 64)
+			if float(e["windup_t"]) <= 0.0:
+				spr.modulate = Color.WHITE
+				e["atk_anim_t"] = 0.34
+				if String(e["type"]) == "camera":
+					spawn_camera_flash_projectile(ep + Vector3(signf(dx) * 0.5, 0.95, 0.0), signf(dx))
+				else:
+					if absf(dx) <= float(e["range"]) + 0.45 and absf(dz) < 0.85 and stage.player_body.position.y < 0.7:
+						stage._damage_player(12.0, int(e["attr"]), Roster.attr_label(int(e["attr"])))
+			continue
+
+		spr.modulate = Color.WHITE
+
+		if float(e["atk_anim_t"]) > 0.0:
+			e["atk_anim_t"] = float(e["atk_anim_t"]) - delta
 			spr.region_rect = Rect2(4 * 64, 0, 64, 64)
 			continue
 
-		# Activate enemies within 11m horizontally
+		# Activate enemies within 11.5m horizontally
 		if absf(dx) < 11.5:
-			e["atk_cd"] -= delta
-			var desired_x: float = e["range"] * 0.82
+			e["atk_cd"] = float(e["atk_cd"]) - delta
+			var desired_x: float = float(e["range"]) * 0.82
 			if absf(dx) > desired_x or absf(dz) > 0.55:
 				var mv := Vector2(dx - signf(dx) * desired_x * 0.5, dz).normalized()
 				ep.x = clampf(ep.x + mv.x * 2.1 * delta, AkibaStage.LANE_MIN_X, AkibaStage.LANE_MAX_X)
 				ep.z = clampf(ep.z + mv.y * 1.6 * delta, AkibaStage.LANE_MIN_Z, AkibaStage.LANE_MAX_Z)
 				root.position = ep
-				e["anim_t"] += delta * 6.5
-				spr.region_rect = Rect2((2 + (int(floor(e["anim_t"])) % 2)) * 64, 0, 64, 64)
+				spr.position.x = snappedf(ep.x, AkibaStage.WORLD_PX) - ep.x
+				e["anim_t"] = float(e["anim_t"]) + delta * 6.5
+				spr.region_rect = Rect2((2 + (int(floor(float(e["anim_t"]))) % 2)) * 64, 0, 64, 64)
 			else:
-				e["anim_t"] += delta * 3.5
-				spr.region_rect = Rect2((int(floor(e["anim_t"])) % 2) * 64, 0, 64, 64)
+				e["anim_t"] = float(e["anim_t"]) + delta * 3.5
+				spr.region_rect = Rect2((int(floor(float(e["anim_t"]))) % 2) * 64, 0, 64, 64)
 
-			if e["atk_cd"] <= 0.0 and dist <= e["range"] + 0.6 and absf(dz) < 0.9:
+			if float(e["atk_cd"]) <= 0.0 and dist <= float(e["range"]) + 0.6 and absf(dz) < 0.9:
 				e["atk_cd"] = randf_range(2.2, 3.2)
-				e["atk_anim_t"] = 0.36
-				if e["type"] == "camera":
-					spawn_camera_flash_projectile(ep + Vector3(signf(dx) * 0.5, 0.95, 0.0), signf(dx))
-				else:
-					if absf(dx) <= e["range"] + 0.4 and absf(dz) < 0.85 and stage.player_body.position.y < 0.7:
-						stage._damage_player(12.0, e["attr"], Roster.attr_label(e["attr"]))
+				e["windup_t"] = RANGED_WINDUP_DUR if String(e["type"]) == "camera" else MELEE_WINDUP_DUR
+				stage._spawn_popup(ep + Vector3(0.0, 1.75, 0.0), "!", Color(1.0, 0.82, 0.25))
+				if stage.sfx != null:
+					stage.sfx.play("warn", 0.05, -13.0)
 		else:
-			e["anim_t"] += delta * 3.0
-			spr.region_rect = Rect2((int(floor(e["anim_t"])) % 2) * 64, 0, 64, 64)
+			e["anim_t"] = float(e["anim_t"]) + delta * 3.0
+			spr.region_rect = Rect2((int(floor(float(e["anim_t"]))) % 2) * 64, 0, 64, 64)
+
+
+func count_alive() -> int:
+	var n: int = 0
+	for e in enemies:
+		if bool(e["alive"]):
+			n += 1
+	return n
 
 
 func spawn_camera_flash_projectile(pos: Vector3, dir_x: float) -> void:
+	if _proj_mesh == null:
+		_ready()
 	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new(); sm.radius = 0.18; sm.height = 0.36
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.95, 0.45)
-	mi.mesh = sm; mi.material_override = mat; mi.position = pos
+	mi.mesh = _proj_mesh
+	mi.material_override = _proj_mat
+	mi.position = pos
 	add_child(mi)
 	projectiles.append({"node": mi, "vx": dir_x * 7.2, "life": 1.6})
 
