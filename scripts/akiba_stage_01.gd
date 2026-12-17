@@ -94,8 +94,12 @@ var anim_state: String = "armed_stay"
 var anim_timer: float = 0.0
 var cur_frame: int = 0
 var ol_armed: bool = true
+var ol_combat_stay: bool = true
+var stay2_frame_timer: float = 0.0
 var player_vy: float = 0.0
 var player_on_ground: bool = true
+var jump_air_time: float = 0.0
+var land_squash_timer: float = 0.0
 var is_dash_running: bool = false
 var dash_run_dir: int = 0
 var last_tap_dir: String = ""
@@ -248,16 +252,23 @@ const OL_ATK1_DURS: Array[float] = [
 ]
 const OL_ATK2_DURS: Array[float] = [
 	0.045, 0.055, 0.050, 0.085, 0.065, 0.055,
-	0.055, 0.065, 0.095, 0.075, 0.055, 0.060,
+	0.055, 0.085, 0.105, 0.060, 0.095, 0.095, 0.065, 0.050, 0.055,
 	0.065, 0.095, 0.085, 0.060, 0.055, 0.055,
 ]
 const OL_HURT_DURS: Array[float] = [
 	0.055, 0.085, 0.105, 0.105, 0.110, 0.100, 0.085, 0.110,
 ]
+const OL_STAY2_DURS: Array[float] = [
+	0.095, 0.085, 0.075, 0.075, 0.085, 0.105,
+	0.125, 0.115,
+	0.075, 0.070, 0.075, 0.125,
+	0.115, 0.115, 0.110, 0.105,
+]
 
 func _reload_ol_sheets(force_disk: bool = false) -> void:
 	for ok in [
 		"stay_armed_right", "stay_armed_left",
+		"stay2_armed_right", "stay2_armed_left",
 		"stay_unarmed_right", "stay_unarmed_left",
 		"move_armed_right", "move_armed_left",
 		"move_unarmed_right", "move_unarmed_left",
@@ -266,6 +277,7 @@ func _reload_ol_sheets(force_disk: bool = false) -> void:
 		"atk1_armed_right", "atk1_armed_left",
 		"atk2_armed_right", "atk2_armed_left",
 		"hurt_armed_right", "hurt_armed_left",
+		"jump_armed_right", "jump_armed_left",
 	]:
 		ol_sheets[ok] = StageWorld.load_tex(OL_DIR + "ol_" + ok + "_240px.png", force_disk)
 
@@ -500,6 +512,8 @@ func _try_consume_jump_buffer() -> void:
 		jump_buffer_timer = 0.0
 		player_vy = JUMP_VEL
 		player_on_ground = false
+		jump_air_time = 0.0
+		land_squash_timer = 0.0
 		_spawn_3d_ring(Vector3(player_body.position.x, 0.04, player_body.position.z), 0.25, 0.95, 0.22, Color(0.95, 0.95, 1.0))
 		if sfx != null:
 			sfx.play("jump", 0.06, -10.0)
@@ -594,6 +608,8 @@ func _reset_stage() -> void:
 	player_body.position = Vector3(-4.0, 0.0, 0.2)
 	player_vy = 0.0
 	player_on_ground = true
+	jump_air_time = 0.0
+	land_squash_timer = 0.0
 	enemy_mgr.clear_projectiles()
 	enemy_mgr.spawn_stage_enemies()
 	if vfx != null:
@@ -829,14 +845,19 @@ func _update_player(delta: float) -> void:
 
 	# Vertical jump physics (Y axis)
 	if not player_on_ground:
+		jump_air_time += delta
 		player_vy -= GRAVITY * delta
 		player_body.position.y += player_vy * delta
 		if player_body.position.y <= 0.0:
 			player_body.position.y = 0.0
 			player_vy = 0.0
 			player_on_ground = true
+			jump_air_time = 0.0
+			land_squash_timer = 0.145
 			_spawn_3d_ring(Vector3(player_body.position.x, 0.03, player_body.position.z), 0.2, 0.8, 0.18, Color(0.85, 0.90, 0.96))
 			_try_consume_jump_buffer()
+	elif land_squash_timer > 0.0:
+		land_squash_timer = maxf(0.0, land_squash_timer - delta)
 
 	var fever_spd := 1.22 if fever_timer > 0.0 else 1.0
 
@@ -863,10 +884,10 @@ func _update_player(delta: float) -> void:
 		var fwd := 1.0 if facing == "right" else -1.0
 		var is_ol_atk: bool = (party.size() > active_idx and String(party[active_idx]["id"]) == "ol")
 		if is_ol_atk and atk_style == "atk2":
-			# OL 4.3-Head 18f Attack 2 (Gwen 0:31 3-Stage Basic Combo):
+			# OL 4.3-Head 21f Attack 2 (Gwen 0:31 3-Stage Basic Combo):
 			#   Stage 1 (0..5):   3D Horizontal Sweep (VFX @ idx 2, hit @ idx 3)
-			#   Stage 2 (6..11):  Wide 2-Hand Open -> KA-CHAK! Snip (VFX + hit @ idx 8)
-			#   Stage 3 (12..17): Fencing Chamber -> Horizontal Piston Thrust (VFX + finisher @ idx 13)
+			#   Stage 2 (6..14):  Massive 72d Wide Open + Anticipation Hold (7-8) -> KA-CHAK! Snip (idx 9) + 3-frame Crunch Hitstop (10-12)!
+			#   Stage 3 (15..20): Fencing Chamber -> Horizontal Piston Thrust (VFX + finisher @ idx 16)
 			if cur_frame != last_atk_hit_frame:
 				last_atk_hit_frame = cur_frame
 				var g_theme: String = StageVfx.theme_for_char("ol", false, fever_timer > 0.0)
@@ -876,17 +897,23 @@ func _update_player(delta: float) -> void:
 					if sfx != null: sfx.play("slash", 0.08, -9.0)
 				elif cur_frame == 3:
 					_perform_player_hitbox(24.0, 2.95, 1.25, false)
-				elif cur_frame == 8:
+				elif cur_frame == 9:
+					# Explosive 72d -> 0d KA-CHAK! scissor snip with heavy crunch hitstop & camera punch!
 					vfx.spawn_slash_combo(player_body.position, facing, "gwen_snip", g_theme)
-					if sfx != null: sfx.play("slash", 0.06, -7.5)
-					_perform_player_hitbox(36.0, 3.15, 1.30, false)
-				elif cur_frame == 13:
+					if sfx != null: sfx.play("slash_heavy", 0.05, -6.8)
+					var prev_hits := combo_count
+					_perform_player_hitbox(38.0, 3.20, 1.32, true)
+					if combo_count > prev_hits:
+						# Extra meaty scissor-bite hitstop (卡肉感!) when clipping an enemy!
+						hitstop_timer = maxf(hitstop_timer, 0.115)
+						add_cam_trauma(0.45, fwd * 0.16)
+				elif cur_frame == 16:
 					vfx.spawn_slash_combo(player_body.position, facing, "gwen_thrust", g_fin_theme)
 					if sfx != null: sfx.play("slash_heavy", 0.06, -6.5)
 					_perform_player_hitbox(48.0, 3.55, 1.45, true)
 
-			if cur_frame in [2, 3, 7, 8, 13]:
-				var lunge_spd: float = 4.6 if cur_frame == 13 else 3.2
+			if cur_frame in [2, 3, 8, 9, 16]:
+				var lunge_spd: float = 4.6 if cur_frame == 16 else (3.6 if cur_frame == 9 else 3.0)
 				player_body.position.x = clampf(player_body.position.x + fwd * lunge_spd * delta, LANE_MIN_X, LANE_MAX_X)
 
 			atk_frame_timer += delta * fever_spd
@@ -899,9 +926,9 @@ func _update_player(delta: float) -> void:
 						atk_stage = 2; atk_queued = false; cur_frame = 6
 					else:
 						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
-				elif cur_frame == 11:
+				elif cur_frame == 14:
 					if atk_queued:
-						atk_stage = 3; atk_queued = false; cur_frame = 12
+						atk_stage = 3; atk_queued = false; cur_frame = 15
 					else:
 						atk_active = false; atk_stage = 0; anim_state = "armed_stay"; cur_frame = 0; anim_timer = 0.0
 				elif onf2 >= OL_ATK2_DURS.size():
@@ -1021,22 +1048,51 @@ func _update_player(delta: float) -> void:
 			player_body.position.x = clampf(player_body.position.x + v.x * sx * delta, LANE_MIN_X, LANE_MAX_X)
 			player_body.position.z = clampf(player_body.position.z + v.y * sz * delta, LANE_MIN_Z, LANE_MAX_Z)
 
-		var next_st := "armed_run" if running else ("armed_move" if moving else "armed_stay")
-		if next_st != anim_state:
-			anim_state = next_st
-			anim_timer = 0.0
 		var is_ol: bool = (String(party[active_idx]["id"]) == "ol")
-		var fps := 0.0
-		var max_f := 16
-		if is_ol:
-			# OL 4.3-Head unified 16-frame 240x240 timing: STAY=75ms (13.33fps), RUN=48ms (20.83fps), MOVE=15.0fps
-			fps = 20.83 if anim_state == "armed_run" else (15.0 if anim_state == "armed_move" else 13.33)
-			max_f = 16
+		if is_ol and not player_on_ground:
+			# OL 4.3-Head 10f Physics-Driven Jump Pose (Ref 7f -> 11f -> 16f Apex -> 22f Leg Switch!)
+			anim_state = "jump"
+			if jump_air_time < 0.055:
+				cur_frame = 2  # f03 [7f] Asymmetric Launch
+			elif player_vy > 4.2:
+				cur_frame = 3  # f04 [11f] Rising Stretch (lead knee high, trail leg straight!)
+			elif player_vy > 1.6:
+				cur_frame = 4  # f05 [11->16f] Rising Decel
+			elif player_vy >= -1.6:
+				cur_frame = 5  # f06 [16f] Apex Hang-Time Tuck!
+			elif player_vy > -4.2:
+				cur_frame = 6  # f07 [16->22f] Fall Turnover
+			else:
+				cur_frame = 7  # f08 [22f] Descent Reach (Leg Switch!)
+		elif is_ol and land_squash_timer > 0.0 and (not moving or land_squash_timer > 0.090):
+			anim_state = "jump"
+			cur_frame = 8 if land_squash_timer > 0.060 else 9  # f09 Touchdown Squash -> f10 Elastic Stand-Up
 		else:
-			fps = 16.7 if anim_state == "armed_run" else (9.5 if anim_state == "armed_move" else 5.8)
-			max_f = 10 if anim_state == "armed_run" else (8 if anim_state == "armed_move" else 4)
-		anim_timer += delta * fps * fever_spd
-		cur_frame = int(floor(anim_timer)) % max_f
+			var next_st := "armed_run" if running else ("armed_move" if moving else "armed_stay")
+			if next_st != anim_state:
+				anim_state = next_st
+				anim_timer = 0.0
+				stay2_frame_timer = 0.0
+				cur_frame = 0
+			if is_ol and ol_armed and ol_combat_stay and anim_state == "armed_stay":
+				# Weighted non-uniform deep combat breathing cadence for STAY2!
+				stay2_frame_timer += delta * fever_spd
+				var sdur: float = OL_STAY2_DURS[cur_frame % OL_STAY2_DURS.size()]
+				if stay2_frame_timer >= sdur:
+					stay2_frame_timer -= sdur
+					cur_frame = (cur_frame + 1) % OL_STAY2_DURS.size()
+			else:
+				var fps := 0.0
+				var max_f := 16
+				if is_ol:
+					# OL 4.3-Head unified 16-frame 240x240 timing: STAY=75ms (13.33fps), RUN=48ms (20.83fps), MOVE=15.0fps
+					fps = 20.83 if anim_state == "armed_run" else (15.0 if anim_state == "armed_move" else 13.33)
+					max_f = 16
+				else:
+					fps = 16.7 if anim_state == "armed_run" else (9.5 if anim_state == "armed_move" else 5.8)
+					max_f = 10 if anim_state == "armed_run" else (8 if anim_state == "armed_move" else 4)
+				anim_timer += delta * fps * fever_spd
+				cur_frame = int(floor(anim_timer)) % max_f
 
 	# Keep shadow & aura locked to ground Y=0 even while jumping!
 	var air_sc := clampf(1.0 - player_body.position.y * 0.22, 0.45, 1.0)
@@ -1065,8 +1121,10 @@ func _apply_player_frame() -> void:
 			okey = "hurt_armed_%s" % facing
 		elif atk_active:
 			okey = "%s_armed_%s" % [atk_style, facing]
+		elif anim_state == "jump":
+			okey = "jump_armed_%s" % facing
 		else:
-			var act := "stay" if anim_state == "armed_stay" else ("move" if anim_state == "armed_move" else "run")
+			var act := ("stay2" if (ol_armed and ol_combat_stay) else "stay") if anim_state == "armed_stay" else ("move" if anim_state == "armed_move" else "run")
 			var arm_tag := "armed" if ol_armed else "unarmed"
 			okey = "%s_%s_%s" % [act, arm_tag, facing]
 		var otex: Texture2D = ol_sheets.get(okey, null)

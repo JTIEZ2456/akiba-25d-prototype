@@ -22,11 +22,20 @@ const OL_ATK1_DURS: Array[float] = [
 ]
 const OL_ATK2_DURS: Array[float] = [
 	0.045, 0.055, 0.050, 0.085, 0.065, 0.055,
-	0.055, 0.065, 0.095, 0.075, 0.055, 0.060,
+	0.055, 0.085, 0.105, 0.060, 0.095, 0.095, 0.065, 0.050, 0.055,
 	0.065, 0.095, 0.085, 0.060, 0.055, 0.055,
 ]
 const OL_HURT_DURS: Array[float] = [
 	0.055, 0.085, 0.105, 0.105, 0.110, 0.100, 0.085, 0.110,
+]
+const OL_JUMP_DURS: Array[float] = [
+	0.055, 0.075, 0.065, 0.080, 0.075, 0.115, 0.075, 0.085, 0.085, 0.065,
+]
+const OL_STAY2_DURS: Array[float] = [
+	0.095, 0.085, 0.075, 0.075, 0.085, 0.105,
+	0.125, 0.115,
+	0.075, 0.070, 0.075, 0.125,
+	0.115, 0.115, 0.110, 0.105,
 ]
 const FINA_COMBO_DURS: Array[float] = [
 	0.090, 0.062, 0.130, 0.080, 0.075, 0.090,
@@ -956,6 +965,10 @@ func _get_frame_durs(ent: Dictionary, anim: Dictionary, fc: int) -> Array[float]
 			return OL_ATK2_DURS
 		if eid == "ol_43head" and aid == "hurt" and fc == OL_HURT_DURS.size():
 			return OL_HURT_DURS
+		if eid == "ol_43head" and aid == "jump" and fc == OL_JUMP_DURS.size():
+			return OL_JUMP_DURS
+		if eid == "ol_43head" and aid == "stay2" and fc == OL_STAY2_DURS.size():
+			return OL_STAY2_DURS
 		if eid == "fina_3head" and aid == "atk_combo" and fc == FINA_COMBO_DURS.size():
 			return FINA_COMBO_DURS
 	var fps: float = maxf(0.5, float(anim.get("fps", 12.0)))
@@ -1174,8 +1187,8 @@ func _draw_attack_vfx_2d(c: Control, main_rect: Rect2, ent: Dictionary, anim: Di
 	if eid == "ol_43head" and aid == "atk2":
 		events = [
 			{"frame": 2,  "kind": "gwen_sweep",  "theme": "ol_violet"},
-			{"frame": 8,  "kind": "gwen_snip",   "theme": "ol_violet"},
-			{"frame": 13, "kind": "gwen_thrust", "theme": "ol_finisher"},
+			{"frame": 9,  "kind": "gwen_snip",   "theme": "ol_violet"},
+			{"frame": 16, "kind": "gwen_thrust", "theme": "ol_finisher"},
 		]
 	elif eid == "ol_43head":
 		events = [

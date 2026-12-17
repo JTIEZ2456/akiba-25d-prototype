@@ -17,6 +17,18 @@
           }
         },
         {
+          "fps": 10.0,
+          "frame_count": 16.0,
+          "id": "stay2",
+          "label": "STAY2 戰鬥待機 (16f)",
+          "loop": true,
+          "start_frame": 0.0,
+          "variants": {
+            "armed_left": "res://assets/sprites/ol_43head/ol_stay2_armed_left_240px.png",
+            "armed_right": "res://assets/sprites/ol_43head/ol_stay2_armed_right_240px.png"
+          }
+        },
+        {
           "fps": 15.0,
           "frame_count": 16.0,
           "id": "move",
@@ -58,9 +70,9 @@
         },
         {
           "fps": 16.0,
-          "frame_count": 18.0,
+          "frame_count": 21.0,
           "id": "atk2",
-          "label": "ATK2 關三段連擊 (18f)",
+          "label": "ATK2 關三段連擊 (21f)",
           "loop": true,
           "start_frame": 0.0,
           "variants": {
@@ -78,6 +90,18 @@
           "variants": {
             "armed_left": "res://assets/sprites/ol_43head/ol_hurt_armed_left_240px.png",
             "armed_right": "res://assets/sprites/ol_43head/ol_hurt_armed_right_240px.png"
+          }
+        },
+        {
+          "fps": 12.5,
+          "frame_count": 10.0,
+          "id": "jump",
+          "label": "JUMP 跳躍 (10f)",
+          "loop": true,
+          "start_frame": 0.0,
+          "variants": {
+            "armed_left": "res://assets/sprites/ol_43head/ol_jump_armed_left_240px.png",
+            "armed_right": "res://assets/sprites/ol_43head/ol_jump_armed_right_240px.png"
           }
         }
       ],

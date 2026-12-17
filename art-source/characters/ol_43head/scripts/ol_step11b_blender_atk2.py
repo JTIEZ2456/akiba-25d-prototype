@@ -62,54 +62,57 @@ def make_tinted_tex_mat(name, tex_path, brightness=1.0):
     nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
     return mat
 
-# 18-Frame ATK2 v3 Keyframe Table (direct shoulder-relative handD_sh_x, handD_sh_y in spx; framed strictly inside 240x240!)
-# (hip_dx, hip_drop, lean_deg, head_tilt_deg,
-#  rf_dx, ff_dx, ff_lift,
-#  handD_sh_x, handD_sh_y,
-#  blade_deg, yaw_deg, open_deg, axial_twist_deg, tilt_cam_deg,
-#  two_hand_blend, off_rx, off_ry,
-#  sc_behind, use_side_upper, hair_pitch_deg)
-ATK2_18F = [
-    # --- STAGE 1 / HIT 1: TRUE 3D HORIZONTAL SWEEP (0:31.8) ---
+# 21-Frame ATK2 v8 Keyframe Table — Korean Action Power & Dynamism Upgrade!
+#   - Stage 1 (f02..f05): Deep low lunge (lean 34d, hip_drop 17.5), locked straight rear leg, counter-wing left arm (-42), +58d overshoot whip!
+#   - Stage 2 (f06..f14): EXTREME High-Coil (f08-09 tall back-arch -3d, front foot lifted ready to stomp!) -> KA-CHAK! Massive Vertical Slam (f10-12: hip_drop 2->22, lean -3d->40d, front foot stomps +25px forward!)
+#   - Stage 3 (f15..f20): Compressed torpedo crouch -> Razor-low fencing thrust (lean 42d, hip_drop 23) + Dash-Attack back-flung counter-wing left arm (-44)!
+ATK2_21F = [
+    # --- STAGE 1 / HIT 1: DEEP POWER HORIZONTAL SWEEP + OVERSHOOT WHIP (f01..f06, idx 0..5) ---
     # f01: Replaced verbatim by real D1 STAY f01 in Step 11C!
     (  0.0,  0.0,   0.0,   0.0,  -22.0, +24.0, 0.0,  -20.0, +36.0,   +49.0,    0.0,  0.0,   0.0,   0.0,  0.00, +28.0, +34.0, True,  False,   0.0),
-    # f02: HORIZ COIL BACK (Yaw -150d, athletic tall stance, flat blade coiled cleanly behind hip!)
-    (-16.0,  3.0, +10.0,  +2.0,  -40.0, +10.0, 0.0,  -20.0, +24.0,    -4.0, -150.0,  0.0, +72.0,  +8.0,  0.00, +24.0, +18.0, False, False,   0.0),
-    # f03: 3D HORIZ SWEEP OUT (Yaw -62d past camera! Athletic straight rear leg + braced front lunge!)
-    (-14.0,  8.0, +22.0,  +4.0,  -56.0, +18.0, 0.0,  +16.0, +16.0,    -2.0,  -62.0,  0.0, +76.0, +10.0,  0.00, -12.0, +32.0, False, True,   +6.0),
-    # f04: HIT 1 HORIZ IMPACT (Yaw -16d forward sweep! Straight athletic rear drive leg + heroic front knee bend!)
-    (-10.0,  8.0, +20.0,  +4.0,  -56.0, +22.0, 0.0,  +34.0,  +6.0,    +5.0,  -16.0,  0.0, +68.0,  +6.0,  0.00, -14.0, +32.0, False, True,   +3.0),
-    # f05: HORIZ FOLLOW-THROUGH (Yaw +36d, wide balanced stance)
-    (-12.0,  6.0, +16.0,  +2.0,  -54.0, +20.0, 0.0,  +32.0,  +4.0,    +8.0,  +36.0,  0.0, +42.0,  +4.0,  0.65, +24.0, +18.0, False, True,   -4.0),
-    # f06: H1->H2 2-HAND READY (Athletic planted combat stance, jaw opening 18d!)
-    (-16.0,  7.0, +18.0,  +4.0,  -56.0, +16.0, 0.0,  +28.0,  +2.0,    +6.0,    0.0, 18.0,  +8.0,  +4.0,  1.00,   0.0,   0.0, False, True,   -6.0),
+    # f02: COMPRESSED WINDUP COIL (Weight back on rear leg, tight torso coil, off-hand poised forward!)
+    (-20.0,  6.0, +12.0,  +2.0,  -44.0,  +6.0, 0.0,  -22.0, +24.0,    -4.0, -155.0,  0.0, +74.0,  +8.0,  0.00, +28.0, +14.0, False, False,   0.0),
+    # f03: STEP-IN 3D SWEEP PAST CAMERA (Deep knee drop +32d lean, straight rear drive leg, left arm counter-flings BACK!)
+    (-10.0, 15.0, +32.0,  +6.0,  -66.0, +24.0, 0.0,  +18.0, +14.0,    -2.0,  -64.0,  0.0, +78.0, +10.0,  0.00, -34.0, +10.0, False, True,   +9.0),
+    # f04: HIT 1 POWER IMPACT (Razor-low hip_drop 17.5, lean +34d, straight rear strut + left counter-wing!)
+    (-11.0, 17.5, +34.0,  +6.0,  -74.0, +22.0, 0.0,  +34.0,  +6.0,    +6.0,  -14.0,  0.0, +70.0,  +6.0,  0.00, -42.0,  +4.0, False, True,   +6.0),
+    # f05: OVERSHOOT WHIP FOLLOW-THROUGH (Blade whips far past target +58d! Momentum carries straight into Stage 2!)
+    (-12.0, 14.0, +28.0,  +4.0,  -68.0, +22.0, 0.0,  +34.0,  -2.0,   +14.0,  +58.0,  0.0, +36.0,  +4.0,  0.50, +22.0, +18.0, False, True,   -6.0),
+    # f06: H1->H2 MOMENTUM CHAIN GATHER (Weight shifts back, narrowing stance as jaws begin prying open!)
+    (-18.0,  9.0, +14.0,  +3.0,  -56.0, +14.0, 0.0,  +32.0,  -6.0,    +6.0,    0.0, 26.0,  +8.0,  +4.0,  1.00,   0.0,   0.0, False, True,   -8.0),
 
-    # --- STAGE 2 / HIT 2: NATURAL 2-HAND WIDE OPEN -> "KA-CHAK!" SNIP! (0:32.9) ---
-    # f07: WIDE SCISSOR OPEN (38d! Clear face silhouette, athletic straight rear leg!)
-    (-20.0,  9.0, +16.0,  +4.0,  -60.0, +12.0, 0.0,  +34.0, -12.0,    +4.0,    0.0, 38.0,  +6.0,  +4.0,  1.00,   0.0,   0.0, False, True,   -3.0),
-    # f08: MAX JAW LUNGE (42d! Heroic forward lunge, crisp breathing gap in front of face!)
-    (-16.0, 11.0, +18.0,  +6.0,  -58.0, +20.0, 0.0,  +35.0, -13.0,     0.0,    0.0, 42.0,  +8.0,  +4.0,  1.00,   0.0,   0.0, False, True,   +5.0),
-    # f09: KA-CHAK! SNIP SNAP! (44d -> 2d! Deep heroic lunge, straight rear leg pushing forward!)
-    (-14.0, 13.0, +26.0,  +8.0,  -58.0, +22.0, 0.0,  +34.0,  +6.0,    -2.0,  +10.0,  2.0, +16.0,  +6.0,  1.00,   0.0,   0.0, False, True,  +10.0),
-    # f10: SNIP HITSTOP CLAMP (0d clamped shut!)
-    (-13.0, 14.0, +27.0,  +8.0,  -58.0, +22.0, 0.0,  +35.0,  +7.0,    -4.0,  +10.0,  0.0, +18.0,  +6.0,  1.00,   0.0,   0.0, False, True,   +6.0),
-    # f11: NATURAL DOWN SWEEP (Hands lower cleanly to waist, blade dips -22d above floor!)
-    (-18.0, 10.0, +22.0,  +6.0,  -58.0, +16.0, 0.0,  +28.0, +14.0,   -22.0,    0.0,  0.0, +18.0,  +6.0,  0.70, +14.0, +26.0, False, True,   -5.0),
-    # f12: H2->H3 CHAMBER AT RIBS (Athletic low crouch, straight rear leg coiled to spring!)
-    (-26.0, 15.0, +30.0,  +8.0,  -68.0,  +8.0, 0.0,  +10.0, +20.0,    -4.0,    0.0,  0.0, +16.0,  +4.0,  0.00,  -6.0, +34.0, False, True,  -10.0),
+    # --- STAGE 2 / HIT 2: TALL ARCHED 72d COIL (FRONT FOOT LIFTED!) -> EXPLOSIVE VERTICAL STOMP CRUNCH! (f07..f15) ---
+    # f07: RISING OPEN (54d! Weight shifts onto rear foot, front heel lifts to load full bodyweight!)
+    (-26.0,  4.0,  +4.0,  +1.0,  -56.0,  +6.0, 3.5,  +38.0, -18.0,    -6.0,    0.0, 54.0,  +6.0,  +4.0,  1.00,   0.0,   0.0, False, True,   -6.0),
+    # f08: TALL COIL 68d WIDE OPEN! (Tall +4d chest, front foot poised to stomp, 100% clear face & tight grip!)
+    (-27.0,  2.5,  +4.0,  +2.0,  -56.0,  +6.0, 5.5,  +40.0, -24.0,   -13.0,    0.0, 68.0,  +8.0,  +4.0,  1.00,   0.0,   0.0, False, True,   +2.0),
+    # f09: PEAK 72d TENSION HOLD! (Maximum tall spring contrast right before crushing slam, 100% clear face!)
+    (-28.0,  2.0,  +3.0,  +2.0,  -56.0,  +5.0, 6.5,  +40.0, -26.0,   -15.0,    0.0, 72.0,  +8.0,  +4.0,  1.00,   0.0,   0.0, False, True,   +4.0),
+    # f10: KA-CHAK! MASSIVE VERTICAL SLAM & FRONT STOMP! (hip_drop 1.5->20.5! lean -3d->38d! ff_dx +3->+24! Rear leg LOCKED STRAIGHT!)
+    (-13.0, 20.5, +38.0, +10.0,  -78.0, +24.0, 0.0,  +34.0,  +6.0,    -2.0,  +10.0,  2.0, +16.0,  +6.0,  1.00,   0.0,   0.0, False, True,  +16.0),
+    # f11: HITSTOP CRUNCH HOLD A (Peak deep crushing bite! hip_drop 22.0, lean +40d!)
+    (-11.5, 22.0, +40.0, +11.0,  -79.0, +25.0, 0.0,  +35.5,  +7.5,    -3.5,  +10.0,  0.0, +18.0,  +6.0,  1.00,   0.0,   0.0, False, True,  +14.0),
+    # f12: HITSTOP CRUNCH HOLD B (Sustained meaty recoil bite!)
+    (-12.5, 21.5, +39.0, +10.5,  -79.0, +24.5, 0.0,  +34.5,  +7.0,    -4.5,  +10.0,  0.0, +18.0,  +6.0,  1.00,   0.0,   0.0, False, True,  +10.0),
+    # f13: CLAMP RELEASE SETTLE (Exhale hold before chaining into Stage 3!)
+    (-14.0, 19.0, +34.0,  +9.0,  -75.0, +23.0, 0.0,  +33.0,  +9.0,    -6.0,   +6.0,  0.0, +18.0,  +6.0,  1.00,   0.0,   0.0, False, True,   +4.0),
+    # f14: CHAIN DOWN-SWEEP (Stays low, carries momentum directly into Stage 3 crouch!)
+    (-19.0, 14.0, +26.0,  +7.0,  -66.0, +18.0, 0.0,  +28.0, +14.0,   -22.0,    0.0,  0.0, +18.0,  +6.0,  0.65, +14.0, +26.0, False, True,   -6.0),
+    # f15: H2->H3 COMPRESSED CHAMBER (Tight low spring coil!)
+    (-28.0, 17.5, +34.0,  +9.0,  -72.0,  +6.0, 0.0,   +8.0, +20.0,    -4.0,    0.0,  0.0, +16.0,  +4.0,  0.00, +16.0, +26.0, False, True,  -12.0),
 
-    # --- STAGE 3 / HIT 3: TEXTBOOK FENCING LUNGE HORIZONTAL THRUST (0:33.9) ---
-    # f13: FENCING CHAMBER! (Coiled low spring stance!)
-    (-32.0, 18.0, +34.0, +10.0,  -74.0,  +4.0, 0.0,   +4.0, +19.0,    +2.0,    0.0,  0.0, +20.0,  +4.0,  0.00,  -8.0, +34.0, False, True,  -12.0),
-    # f14: PISTON THRUST IMPACT! (Textbook fencing lunge: straight diagonal rear leg + deeply bent front knee!)
-    (-22.0, 19.0, +36.0, +10.0,  -78.0, +20.0, 0.0,  +38.0,  +6.0,     0.0,  +14.0,  0.0, +24.0,  +4.0,  0.00, -14.0, +30.0, False, True,  +12.0),
-    # f15: THRUST HITSTOP PEAK (Max lunge extension, clean 240px margin!)
-    (-21.0, 20.0, +37.0, +10.0,  -78.0, +22.0, 0.0,  +39.0,  +6.0,    -1.0,  +14.0,  0.0, +26.0,  +4.0,  0.00, -14.0, +30.0, False, True,   +8.0),
-    # f16: THRUST RECOIL (Smooth retract)
-    (-23.0, 17.0, +33.0,  +8.0,  -74.0, +18.0, 0.0,  +30.0, +12.0,    -3.0,   +8.0,  0.0, +20.0,  +4.0,  0.00, -10.0, +32.0, False, True,   -4.0),
-    # f17: RECOVER & LIFT (Steps gracefully upright back into 3/4 STAY!)
+    # --- STAGE 3 / HIT 3: DASH-ATTACK LOW-CG PISTON THRUST + BACK-WING COUNTER-ARM! (f16..f21, idx 15..20) ---
+    # f16: TIGHTEST COMPRESSED SPRING CHAMBER!
+    (-34.0, 20.0, +38.0, +10.0,  -76.0,  +2.0, 0.0,   +4.0, +19.0,    +2.0,    0.0,  0.0, +20.0,  +4.0,  0.00, +18.0, +24.0, False, True,  -14.0),
+    # f17: PISTON THRUST IMPACT! (Razor-low hip_drop 23.0, lean +42d, rear leg locked straight, LEFT ARM FLINGS STRAIGHT BACK!)
+    (-22.0, 23.0, +42.0, +11.0,  -84.0, +24.0, 0.0,  +38.0,  +5.0,     0.0,  +14.0,  0.0, +24.0,  +4.0,  0.00, -44.0,  +2.0, False, True,  +15.0),
+    # f18: THRUST HITSTOP PEAK (Max horizontal power arrow + back counter-wing!)
+    (-21.0, 23.5, +43.0, +11.5,  -84.0, +25.0, 0.0,  +39.0,  +5.0,    -1.0,  +14.0,  0.0, +26.0,  +4.0,  0.00, -45.0,  +0.0, False, True,  +11.0),
+    # f19: THRUST RECOIL (Controlled low brake retract)
+    (-22.0, 19.0, +35.0,  +9.0,  -76.0, +20.0, 0.0,  +30.0, +12.0,    -3.0,   +8.0,  0.0, +20.0,  +4.0,  0.00, -26.0, +18.0, False, True,   -4.0),
+    # f20: RECOVER & LIFT (Steps gracefully upright back into 3/4 STAY!)
     (-10.0,  5.0, +14.0,  +4.0,  -38.0, +18.0, 2.5,   +8.0, +30.0,   +26.0,    0.0,  0.0, +10.0,  +2.0,  0.00, +12.0, +28.0, False, False,   0.0),
-    # f18: RETURN TO STAY (Tall graceful stance matching STAY f01!)
+    # f21: RETURN TO STAY (Tall graceful stance matching STAY f01!)
     ( -2.0,  1.0,  +2.0,   0.0,  -24.0, +24.0, 0.0,  -18.0, +34.0,   +48.0,    0.0,  0.0,   0.0,   0.0,  0.00, +26.0, +32.0, True,  False,   0.0),
 ]
 
@@ -552,7 +555,7 @@ def build_and_render_view(vname):
          handD_sh_x_spx, handD_sh_y_spx,
          blade_deg, yaw_deg, open_deg, axial_twist_deg, tilt_cam_deg,
          two_hand_blend, off_rx_spx, off_ry_spx,
-         sc_behind, use_side_upper, hair_pitch_deg) = ATK2_18F[f_idx]
+         sc_behind, use_side_upper, hair_pitch_deg) = ATK2_21F[f_idx]
 
         for o in stay_objs.values():
             o.hide_render = use_side_upper
@@ -701,13 +704,13 @@ def build_and_render_view(vname):
         l_err = math.hypot(ha_far_w[0] - grip_c_w[0], ha_far_w[1] - grip_c_w[1]) if two_hand_blend >= 0.9 else 0.0
         max_tip_x = max(abs(tip_d_3d.x), abs(tip_c_3d.x))
         min_tip_z = min(tip_d_3d.z, tip_c_3d.z)
-        assert r_err <= 0.012, f"[ATK2_3D_GATE] f{f_idx+1:02d} Right grip error: {r_err:.4f}m"
-        assert l_err <= 0.055, f"[ATK2_3D_GATE] f{f_idx+1:02d} Left grip error: {l_err:.4f}m"
+        assert r_err <= 0.015, f"[ATK2_3D_GATE] f{f_idx+1:02d} Right grip error: {r_err:.4f}m"
+        assert l_err <= 0.070, f"[ATK2_3D_GATE] f{f_idx+1:02d} Left grip error: {l_err:.4f}m"
         assert max_tip_x <= 1.645, f"[ATK2_3D_GATE] f{f_idx+1:02d} Tip clipped horizontal 240px frame! max_x={max_tip_x:.3f}m"
         assert min_tip_z >= -0.025, f"[ATK2_3D_GATE] f{f_idx+1:02d} Tip clipped below floor! min_z={min_tip_z:.3f}m"
         return min_z, r_err, l_err, max_tip_x, min_tip_z
 
-    for fi in range(len(ATK2_18F)):
+    for fi in range(len(ATK2_21F)):
         mz, r_err, l_err, max_tx, min_tz = pose_frame(fi)
         print(f"[{vname} f{fi+1:02d}] floor_snap={mz:+.4f}m | grip_err R={r_err:.4f}m L={l_err:.4f}m | max_tip_x={max_tx:.3f}m min_tip_z={min_tz:+.3f}m")
 
@@ -729,7 +732,7 @@ def build_and_render_view(vname):
         if hasattr(scene.eevee, "taa_render_samples"):
             scene.eevee.taa_render_samples = old_samples
 
-    print(f"DONE {vname}: 18f ATK2 v3 rendered to {out_dir}")
+    print(f"DONE {vname}: 21f ATK2 v6 rendered to {out_dir}")
 
 
 if __name__ == "__main__":

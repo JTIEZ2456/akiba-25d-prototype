@@ -69,7 +69,7 @@ func get_pack(theme: String) -> Dictionary:
 		"slash_cleave":      _build_arc_slash_frames(pal, 104.0, -32.0, 184, 228, 28.0, 146.0, 128.0, 13.0, true, seed_base + 29, false),
 		"slash_horiz":       _build_arc_slash_frames(pal, -40.0, 44.0, 176, 118, 50.0, 59.0, 80.0, 10.0, false, seed_base + 47, false),
 		"slash_sweep_persp": _build_persp_sweep_frames(pal, 244, 82, seed_base + 59),
-		"slash_snip_x":      _build_snip_x_frames(pal, 176, 136, seed_base + 67),
+		"slash_snip_x":      _build_snip_x_frames(pal, 188, 156, seed_base + 67),
 		"slash_thrust":      _build_thrust_frames(pal, 196, 92, seed_base + 71),
 		"bolt_arc_up":    _build_curved_bolt_variants(pal, 160, 224, 18.0, 136.0, 124.0, -34.0, 82.0, 6, seed_base + 101),
 		"bolt_arc_down":  _build_curved_bolt_variants(pal, 168, 216, 26.0, 140.0, 124.0, 92.0, -22.0, 6, seed_base + 131),
@@ -912,7 +912,7 @@ func _build_snip_x_frames(pal: Dictionary, w: int, h: int, seed_val: int) -> Arr
 	for f in range(6):
 		var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 		img.fill(Color(0, 0, 0, 0))
-		var open_px: float = [42.0, 20.0, 8.0, 3.0, 1.5, 1.0][f]
+		var open_px: float = [58.0, 28.0, 12.0, 5.0, 2.0, 1.0][f]
 		var x_piv: float = 12.0
 		var x_tip: float = float(w) - 10.0
 		var x_hit: float = float(w) * 0.58
@@ -940,8 +940,8 @@ func _build_snip_x_frames(pal: Dictionary, w: int, h: int, seed_val: int) -> Arr
 
 		# 2. Blinding pure-white sakuga cross-needle starburst at bite point!
 		if f <= 4:
-			var arm_x: float = [36.0, 42.0, 32.0, 20.0, 12.0][f]
-			var arm_y: float = [44.0, 50.0, 36.0, 22.0, 12.0][f]
+			var arm_x: float = [42.0, 48.0, 38.0, 24.0, 14.0][f]
+			var arm_y: float = [52.0, 58.0, 44.0, 26.0, 14.0][f]
 			var bw: float = [3.2, 2.8, 1.8, 1.0, 0.6][f]
 			var c_hi: Color = col_core if f <= 2 else Color(col_hot.r, col_hot.g, col_hot.b, 0.72 if f == 3 else 0.40)
 			for diag in [Vector2(arm_x, -arm_y), Vector2(-arm_x * 0.72, arm_y * 0.72), Vector2(arm_x, arm_y), Vector2(-arm_x * 0.72, -arm_y * 0.72)]:
